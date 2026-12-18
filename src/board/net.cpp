@@ -416,37 +416,75 @@ void net_task(void *) {
 
     s_web = new WebServer(80);
 
+    // WiFi 启动后连续失败 3 次（例如连接时崩溃/掉电重启）则自动放弃已存 WiFi 回到配网
+    if (s_ssid[0]) {
+        s_prefs.begin("net", false);
+        const uint8_t tries = s_prefs.getUChar("boottry", 0);
+        if (tries >= 3) {
+            s_prefs.remove("ssid");
+            s_prefs.remove("pass");
+            s_prefs.putUChar("boottry", 0);
+            s_prefs.end();
+            s_ssid[0] = 0;
+            s_pass[0] = 0;
+            Serial.println("[net] WiFi 连续启动失败，已清除配置并回到配网模式");
+        } else {
+            s_prefs.putUChar("boottry", tries + 1);
+            s_prefs.end();
+        }
+    }
+
     bool sta = false;
     if (s_ssid[0]) {
         Serial.printf("[net] 连接 %s …\n", s_ssid);
         WiFi.mode(WIFI_STA);
+        Serial.println("[net] mode STA ok");
         WiFi.setHostname("cybertank");
+        WiFi.setTxPower(WIFI_POWER_8_5dBm);  // 降低发射峰值电流，避免电池/USB 供电不足 brownout 复位
         WiFi.setAutoReconnect(true);
+        Serial.println("[net] config ok, begin...");
         WiFi.begin(s_ssid, s_pass);
+        Serial.printf("[net] begin called, status=%d\n", (int)WiFi.status());
         const uint32_t t0 = millis();
-        while (WiFi.status() != WL_CONNECTED && millis() - t0 < 12000) delay(80);
+        uint32_t last_wait_log = 0;
+        while (WiFi.status() != WL_CONNECTED && millis() - t0 < 12000) {
+            if (millis() - last_wait_log >= 1000) {
+                last_wait_log = millis();
+                Serial.printf("[net] wait %lums status=%d stack=%u\n", (unsigned long)(millis() - t0),
+                              (int)WiFi.status(), (unsigned)uxTaskGetStackHighWaterMark(nullptr));
+            }
+            delay(80);
+        }
         if (WiFi.status() == WL_CONNECTED) {
             sta = true;
         } else {
             Serial.println("[net] 连不上，转入配网模式");
             WiFi.disconnect(true);
+            s_prefs.begin("net", false);
+            s_prefs.putUChar("boottry", 0);
+            s_prefs.end();
         }
     } else {
         Serial.println("[net] 没有存 WiFi，进入配网模式");
     }
 
     if (sta) {
+        s_prefs.begin("net", false);
+        s_prefs.putUChar("boottry", 0);
+        s_prefs.end();
         setenv("TZ", "CST-8", 1);
         tzset();
         configTime(0, 0, "ntp.aliyun.com", "ntp1.aliyun.com", "time.cloudflare.com");
+        const String ip = WiFi.localIP().toString();
+        const int rssi = WiFi.RSSI();
         portENTER_CRITICAL(&s_mux);
         s_st.mode = MODE_STA;
         s_st.connected = true;
-        strlcpy(s_st.ip, WiFi.localIP().toString().c_str(), sizeof(s_st.ip));
-        s_st.rssi = WiFi.RSSI();
+        strlcpy(s_st.ip, ip.c_str(), sizeof(s_st.ip));
+        s_st.rssi = rssi;
         portEXIT_CRITICAL(&s_mux);
         start_sta_server();
-        Serial.printf("[net] 已连接，IP %s\n", WiFi.localIP().toString().c_str());
+        Serial.printf("[net] 已连接，IP %s\n", ip.c_str());
     } else {
         start_ap();
     }
@@ -469,10 +507,12 @@ void net_task(void *) {
             const bool conn = WiFi.status() == WL_CONNECTED;
             if (conn) {
                 lost_t = 0;
+                const String ip = WiFi.localIP().toString();
+                const int rssi = WiFi.RSSI();
                 portENTER_CRITICAL(&s_mux);
-                if (!s_st.connected) strlcpy(s_st.ip, WiFi.localIP().toString().c_str(), sizeof(s_st.ip));
                 s_st.connected = true;
-                s_st.rssi = WiFi.RSSI();
+                strlcpy(s_st.ip, ip.c_str(), sizeof(s_st.ip));
+                s_st.rssi = rssi;
                 portEXIT_CRITICAL(&s_mux);
             } else {
                 portENTER_CRITICAL(&s_mux);
@@ -522,7 +562,7 @@ void net_init() {
     s_st.mode = MODE_OFF;
     portEXIT_CRITICAL(&s_mux);
     // 网络任务：核心 0 低优先级，阻塞的 HTTP/NTP 不卡渲染
-    xTaskCreatePinnedToCore(net_task, "net", 12288, nullptr, 1, nullptr, 0);
+    xTaskCreatePinnedToCore(net_task, "net", 16384, nullptr, 1, nullptr, 0);
 }
 
 NetStatus net_status() {

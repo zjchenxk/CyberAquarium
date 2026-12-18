@@ -193,11 +193,14 @@ int main(int argc, char **argv) {
         // 各类鱼 / 配色 / 螃蟹近景：多存几帧
         static tank::Tank tk;
         tk.begin(999);
-        tk.add_fish(tank::SP_SHY, 72);
-        tk.add_fish(tank::SP_STILL, 30);
-        tk.add_fish(tank::SP_CALM, 8);
-        tk.add_fish(tank::SP_CALM, 0.005f);
-        tk.add_fish(tank::SP_CLOWN, 60);
+        tk.add_fish(tank::SP_GREEN, 72);
+        tk.add_fish(tank::SP_DART, 30);
+        tk.add_fish(tank::SP_PUFF, 8);
+        tk.add_fish(tank::SP_EMPEROR, 0.005f);
+        tk.add_fish(tank::SP_VIOLET, 60);
+        tk.add_fish(tank::SP_SNAPPER, 60);
+        tk.add_fish(tank::SP_WRASSE, 60);
+        tk.add_fish(tank::SP_INDIGO, 60);
         const float dt = 1.0f / 15.0f;
         for (int i = 0; i < 30; i++) tk.step(dt);
         tk.render(c);

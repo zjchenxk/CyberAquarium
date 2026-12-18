@@ -23,11 +23,14 @@ constexpr uint8_t CH_HEART = 130;   // ♥
 constexpr uint8_t CH_ELLIP = 131;   // …
 constexpr uint8_t CH_TIMES = 132;   // ×
 
-enum Species : uint8_t { SP_CLOWN = 0, SP_SHY, SP_STILL, SP_CALM, SP_COUNT };
+enum Species : uint8_t {
+    SP_GREEN = 0, SP_DART, SP_PUFF, SP_EMPEROR, SP_VIOLET, SP_SNAPPER,
+    SP_WRASSE, SP_GLIDER, SP_INDIGO, SP_LILAC, SP_TETRA, SP_MINNOW, SP_COUNT
+};
 enum Paint : uint8_t { PAINT_CLOWN = 0, PAINT_DUO, PAINT_RAINBOW, PAINT_MONO };
 enum FishMode : uint8_t { MODE_CRUISE = 0, MODE_IDLE, MODE_BURST, MODE_SLEEP };
 
-const char *species_key(uint8_t sp);       // "clown" / "shy" / "still" / "calm"
+const char *species_key(uint8_t sp);       // 参考 ASCII-Aquarium 的 12 种鱼形
 int species_from_key(const char *s);
 const char *paint_key(uint8_t p);          // "clown" / "duo" / "rainbow" / "mono"
 int paint_from_key(const char *s);
@@ -105,7 +108,7 @@ public:
     float sat_avg() const;
     float sat_low() const;
     uint8_t fish_species(int i) const { return i >= 0 && i < fish_n_ ? fish_[i].species : 0; }
-    uint8_t fish_paint(int i) const { return i >= 0 && i < fish_n_ ? fish_[i].paint : 0; }
+    uint8_t fish_paint(int i) const { (void)i; return 0; }
     float fish_satiety(int i) const { return i >= 0 && i < fish_n_ ? fish_[i].satiety : 0; }
     // 给状态页/串口用：这条鱼此刻是什么颜色（身份色，不含饥饿灰）
     uint16_t fish_color(int i, int char_idx) const;
@@ -118,31 +121,27 @@ public:
 
 private:
     // ---------------------------------------------------------------- 数据
-    struct BodyDef {
-        const char *id;
-        uint8_t len;
-        uint8_t codes[8];
-    };
     struct SpeciesDef {
         const char *key;
-        float base, greed;
+        const char *glyph;  // 朝右的 ASCII 鱼形
         uint16_t color;
-        uint8_t paint;
-        uint8_t bodies[2];
-        uint8_t body_count;
+        float base, greed;
+        uint8_t arch;       // 行为原型：0 亲人 / 1 胆小 / 2 绕圈 / 3 温吞
     };
 
     struct Fish {
-        uint8_t id = 0, species = 0, body_id = 0, paint = 0, hue = 0;
-        uint8_t body[8] = {0};
+        uint8_t id = 0, species = 0, body_id = 0;
+        uint8_t body[10] = {0};
         uint8_t body_len = 0;
-        uint16_t color = 0, accent = 0;
+        float span = 1.0f;  // 视觉宽度（格）
+        uint16_t color = 0;
+        float depthK = 1.0f;
         float base = 1, greed = 1;
         float satiety = 72, fullT = 0;
         int32_t want = -1;
         bool want_yes = false;
         float orbit = 0;
-        float x = 10, y = 8, targetY = 8;
+        float x = 10, y = 8, targetY = 8, vy = 0;
         int dir = 1;
         float think = 1, seed = 0;
         float scare = 0, glowT = 0, trail = 0;
@@ -250,8 +249,8 @@ private:
     static float clampf(float v, float lo, float hi) { return v < lo ? lo : v > hi ? hi : v; }
     static int clampi(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
 
-    const BodyDef &body_def(uint8_t id) const;
     const SpeciesDef &species_def(uint8_t sp) const;
+    static uint8_t archetype(uint8_t sp);
 
     // 存档/初始化
     bool add_fish_internal(const FishSave *profile, uint8_t species, float *init_sat);
@@ -280,7 +279,9 @@ private:
 
     uint8_t pick_mode(const Fish &f);
     static uint8_t mirror_code(uint8_t ch);
-    static float mouth_of(const Fish &f) { return f.dir > 0 ? f.x + f.body_len - 1.0f : f.x; }
+    static float mouth_of(const Fish &f) {
+        return f.dir > 0 ? f.x + f.span - 0.5f : f.x + 0.5f;
+    }
     uint8_t hunger_tier(const Fish &f) const;
     static uint8_t sat_tier(float sat);
     bool wants_pellet(Fish &f, const Pellet &p);
@@ -295,12 +296,16 @@ private:
     void spawn_bubble(float x, float y, float up = 1);
     void spawn_heart(const Fish &f);
     void clamp_fish(Fish &f);
+    void wrap_fish(Fish &f);
 
     // ---------------------------------------------------------------- 绘制
     void compose();
+    static uint8_t draw_char(const Fish &f, int i);
+    static int glyph_advance(uint8_t ch);
+    float fish_span_px(const Fish &f) const;
     void draw_dust();
-    void draw_plants();
     void draw_crab();
+    void render_plants(gfx::Canvas &c);
     void render_backdrop(gfx::Canvas &c);
     void render_sand(gfx::Canvas &c);
     void render_glow(gfx::Canvas &c);

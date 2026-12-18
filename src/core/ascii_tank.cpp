@@ -4,11 +4,16 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "font_gen.h"
+
 namespace tank {
 
 namespace {
 
 constexpr float FISH_SPEED = 0.85f;
+constexpr float FISH_SWIM_WAVE_SPEED = 5.6f;
+constexpr float FISH_SWIM_WAVE_SPACING = 0.85f;
+constexpr float FISH_SWIM_WAVE_AMPLITUDE = 1.9f;
 constexpr float APPETITE_FULL = 99.0f;
 constexpr float DIGEST_LO = 6.0f, DIGEST_HI = 12.0f;
 constexpr float HUNGER_HUNGRY = 40.0f, HUNGER_STARVING = 15.0f, HUNGER_EMPTY = 0.01f;
@@ -31,7 +36,7 @@ constexpr float HEART_RISE = 1.7f;
 constexpr int HEART_CAP = 8;
 constexpr float WAKE_ENERGY = 1.6f;
 
-constexpr int CRAB_W = 9;
+constexpr int CRAB_W = 5;
 constexpr float CRAB_Y = SEABED_ROW - 2;
 constexpr float CRAB_MIN_X = 1.5f;
 constexpr float CRAB_MAX_X = COLS - 2.5f - CRAB_W;
@@ -48,23 +53,23 @@ constexpr uint16_t C_DUST = gfx::rgb(0x2d7f86);
 constexpr uint16_t C_GREY_TO = gfx::rgb(0x6b8f8f);
 constexpr uint16_t C_WHITE = 0xFFFF;
 
-constexpr uint16_t C_RAINBOW[5] = {gfx::rgb(0x6ef9ff), gfx::rgb(0x8affd0), gfx::rgb(0xffe28a),
-                                   gfx::rgb(0xff8ada), gfx::rgb(0xb7a4ff)};
-constexpr uint16_t C_CLOWN_BANDS[7] = {gfx::rgb(0xff2d00), gfx::rgb(0xffe9a8), gfx::rgb(0xff5a00),
-                                       gfx::rgb(0xff7a00), gfx::rgb(0xffe9a8), gfx::rgb(0x240800),
-                                       gfx::rgb(0xff8a1f)};
-constexpr uint16_t C_ACCENTS[5] = {gfx::rgb(0xff8ada), gfx::rgb(0xffe28a), gfx::rgb(0x8affd0),
-                                   gfx::rgb(0xb7a4ff), gfx::rgb(0xff9f6e)};
+// 参考 ASCII-Aquarium：约 1/5 的鱼使用随机色相
+constexpr uint16_t C_ALT_FISH[8] = {
+    gfx::rgb(0x4fe8ff), gfx::rgb(0xff5fd2), gfx::rgb(0xfff4e0), gfx::rgb(0x7ec8ff),
+    gfx::rgb(0xffd24a), gfx::rgb(0xff9a3c), gfx::rgb(0xc8f04a), gfx::rgb(0xa8bcc4),
+};
 
 struct PlantTone {
-    uint16_t color, dim;
+    uint16_t dark, mid, tip;
 };
 constexpr PlantTone C_PLANT_TONES[4] = {
-    {gfx::rgb(0x2fbf8f), gfx::rgb(0x1c6f5e)},
-    {gfx::rgb(0x3fae7c), gfx::rgb(0x1f6a55)},
-    {gfx::rgb(0x4fbf95), gfx::rgb(0x276e56)},
-    {gfx::rgb(0x2fa9a0), gfx::rgb(0x1b5f5c)},
+    {gfx::rgb(0x0f5c3f), gfx::rgb(0x2fbf7f), gfx::rgb(0x9be86a)},
+    {gfx::rgb(0x1b5a4a), gfx::rgb(0x38b89a), gfx::rgb(0x9ff0c0)},
+    {gfx::rgb(0x1e5e35), gfx::rgb(0x55c96a), gfx::rgb(0xc8ee72)},
+    {gfx::rgb(0x124f55), gfx::rgb(0x2fa8b0), gfx::rgb(0x86e6cf)},
 };
+
+enum Arch : uint8_t { ARCH_CLOWN = 0, ARCH_SHY, ARCH_STILL, ARCH_CALM };
 
 struct BodySizeDef {
     float food_lo, food_hi;
@@ -101,29 +106,34 @@ void glyph_glow(gfx::Canvas &c, int px, int py, uint8_t code, uint16_t color, in
 
 // ---------------------------------------------------------------- 品种 / 外形表
 
-const Tank::BodyDef &Tank::body_def(uint8_t id) const {
-    static const BodyDef defs[5] = {
-        {"clown-standard", 7, {'>', '<', '(', '(', '(', 'o', '>'}},
-        {"shy-needle", 4, {'>', '<', 'o', '>'}},
-        {"still-round", 4, {'>', '<', 'O', '>'}},
-        {"calm-long", 8, {'>', '<', '(', '(', '(', '(', 'o', '>'}},
-        {"calm-curl", 7, {'>', '<', '(', '(', 'o', ')', '>'}},
-    };
-    return defs[id < 5 ? id : 0];
-}
-
 const Tank::SpeciesDef &Tank::species_def(uint8_t sp) const {
     static const SpeciesDef defs[SP_COUNT] = {
-        {"clown", 2.4f, 1.25f, gfx::rgb(0xff5a00), PAINT_CLOWN, {0, 0}, 1},
-        {"shy", 2.6f, 0.8f, gfx::rgb(0x6ef9ff), 0xFF, {1, 1}, 1},
-        {"still", 2.2f, 1.0f, gfx::rgb(0xff8ada), 0xFF, {2, 2}, 1},
-        {"calm", 1.9f, 0.95f, gfx::rgb(0xffe28a), 0xFF, {3, 4}, 2},
+        {"green", "><>", gfx::rgb(0x50c878), 2.1f, 0.95f, ARCH_CALM},
+        {"dart", ">))'>", gfx::rgb(0x2aa8ff), 2.7f, 0.85f, ARCH_SHY},
+        {"puff", "oO0", gfx::rgb(0xff7fc0), 1.6f, 1.10f, ARCH_STILL},
+        {"emperor", "><(('>", gfx::rgb(0xffb800), 1.9f, 1.00f, ARCH_CALM},
+        {"violet", "~~{o}", gfx::rgb(0xb06cff), 1.7f, 0.90f, ARCH_CALM},
+        {"snapper", "><((o>", gfx::rgb(0xff4a3c), 2.2f, 1.25f, ARCH_CLOWN},
+        {"wrasse", "><(((>`", gfx::rgb(0xff8c1a), 2.0f, 1.15f, ARCH_CLOWN},
+        {"glider", "><(('>", gfx::rgb(0x18c9b8), 2.4f, 1.00f, ARCH_CLOWN},
+        {"indigo", "}>{{{*>", gfx::rgb(0x8f7cff), 1.9f, 0.95f, ARCH_CALM},
+        {"lilac", "><((*>", gfx::rgb(0xc878ff), 1.8f, 1.00f, ARCH_STILL},
+        {"tetra", ">(')>", gfx::rgb(0xff9ec8), 2.3f, 0.90f, ARCH_CALM},
+        {"minnow", ">'>", gfx::rgb(0xffe14a), 2.5f, 0.85f, ARCH_SHY},
     };
-    return defs[sp < SP_COUNT ? sp : SP_CLOWN];
+    return defs[sp < SP_COUNT ? sp : SP_SNAPPER];
+}
+
+uint8_t Tank::archetype(uint8_t sp) {
+    static const uint8_t arch[SP_COUNT] = {ARCH_CALM, ARCH_SHY, ARCH_STILL, ARCH_CALM,
+                                          ARCH_CALM, ARCH_CLOWN, ARCH_CLOWN, ARCH_CLOWN,
+                                          ARCH_CALM, ARCH_STILL, ARCH_CALM, ARCH_SHY};
+    return arch[sp < SP_COUNT ? sp : SP_SNAPPER];
 }
 
 const char *species_key(uint8_t sp) {
-    static const char *keys[SP_COUNT] = {"clown", "shy", "still", "calm"};
+    static const char *keys[SP_COUNT] = {"green", "dart", "puff", "emperor", "violet", "snapper",
+                                         "wrasse", "glider", "indigo", "lilac", "tetra", "minnow"};
     return keys[sp < SP_COUNT ? sp : 0];
 }
 
@@ -162,15 +172,74 @@ float Tank::rnd(float lo, float hi) {
 }
 
 uint8_t Tank::mirror_code(uint8_t ch) {
-    if (ch == '<') return '>';
-    if (ch == '>') return '<';
-    if (ch == '(') return ')';
-    if (ch == ')') return '(';
-    return ch;
+    switch (ch) {
+        case '<': return '>';
+        case '>': return '<';
+        case '(': return ')';
+        case ')': return '(';
+        case '{': return '}';
+        case '}': return '{';
+        case '[': return ']';
+        case ']': return '[';
+        case '/': return '\\';
+        case '\\': return '/';
+        default: return ch;
+    }
 }
 
 namespace {
-constexpr uint8_t kSleepWeight[SP_COUNT] = {12, 8, 18, 22};  // ×10：clown 1.2 / shy 0.8 / still 1.8 / calm 2.2
+
+struct GlyphInk {
+    int8_t minX, maxX;
+};
+
+// 每个字形实际墨迹的左右边界（格内 x 0..8），用于按比例紧凑排布鱼身
+const GlyphInk &glyph_ink(uint8_t ch) {
+    static GlyphInk table[256];
+    static bool init = false;
+    if (!init) {
+        for (int c = 0; c < 256; c++) {
+            int mn = 99, mx = -1;
+            for (int r = 0; r < 12; r++) {
+                const uint16_t bits = GRID_FONT[c][r];
+                for (int x = 0; x < 9; x++) {
+                    if (bits & (1u << x)) {
+                        if (x < mn) mn = x;
+                        if (x > mx) mx = x;
+                    }
+                }
+            }
+            table[c].minX = (int8_t)mn;
+            table[c].maxX = (int8_t)mx;
+        }
+        init = true;
+    }
+    return table[ch];
+}
+
+constexpr int GLYPH_GAP = 1;  // 相邻字符墨迹间距（像素）
+
+}  // namespace
+
+uint8_t Tank::draw_char(const Fish &f, int i) {
+    return f.dir > 0 ? f.body[i] : mirror_code(f.body[f.body_len - 1 - i]);
+}
+
+int Tank::glyph_advance(uint8_t ch) {
+    if (ch == ' ') return 3;
+    const GlyphInk &ik = glyph_ink(ch);
+    if (ik.maxX < ik.minX) return 3;
+    return (int)ik.maxX - (int)ik.minX + 1 + GLYPH_GAP;
+}
+
+float Tank::fish_span_px(const Fish &f) const {
+    float total = 0;
+    for (int i = 0; i < f.body_len; i++) total += glyph_advance(draw_char(f, i));
+    return total;
+}
+
+namespace {
+constexpr uint8_t kSleepWeight[4] = {12, 8, 18, 22};  // ×10：亲人 1.2 / 胆小 0.8 / 绕圈 1.8 / 温吞 2.2
 }
 
 uint8_t Tank::sat_tier(float sat) {
@@ -199,9 +268,8 @@ float Tank::sat_low() const {
 
 uint16_t Tank::fish_color(int i, int char_idx) const {
     if (i < 0 || i >= fish_n_) return C_WHITE;
-    const Fish &f = fish_[i];
-    int idx = char_idx % (f.body_len ? f.body_len : 1);
-    return fish_look_color(f, idx, f.body_len);
+    (void)char_idx;
+    return fish_look_color(fish_[i], 0, fish_[i].body_len);
 }
 
 // ---------------------------------------------------------------- 初始化 / 存档
@@ -228,21 +296,21 @@ void Tank::seed_dust() {
 
 void Tank::seed_plants() {
     plant_n_ = 0;
-    const int want = 5;
+    const int want = 10;
     int guard = 0;
-    while (plant_n_ < want && guard++ < 200) {
-        float x = rnd(2.5f, COLS - 3.5f);
+    while (plant_n_ < want && guard++ < 300) {
+        float x = rnd(0.8f, COLS - 0.8f);
         bool tooClose = false;
         for (int i = 0; i < plant_n_; i++)
-            if (fabsf(plants_[i].x - x) < 2.2f) tooClose = true;
+            if (fabsf(plants_[i].x - x) < 1.35f) tooClose = true;
         if (tooClose) continue;
         Plant &p = plants_[plant_n_++];
         p = Plant();
         p.x = x;
-        p.h = (float)(3 + rnd_int(5));
+        p.h = (float)(3 + rnd_int(7));  // 3..9 行 -> 21..63px 叶高
         p.phase = rnd(0, 6.28f);
         p.tone = (uint8_t)rnd_int(4);
-        p.amp = rnd(1.7f, 3.3f);
+        p.amp = rnd(2.2f, 4.2f);
         p.rate = rnd(0.34f, 0.6f);
         p.bud = rnd(0, 1) < 0.45f;
     }
@@ -256,59 +324,45 @@ bool Tank::add_fish_internal(const FishSave *profile, uint8_t forcedSpecies, flo
     } else if (forcedSpecies < SP_COUNT) {
         sp = forcedSpecies;
     } else {
-        sp = (uint8_t)(1 + rnd_int(SP_COUNT - 1));  // 非小丑随机
+        sp = (uint8_t)rnd_int(SP_COUNT);
     }
     const SpeciesDef &sd = species_def(sp);
-
-    uint8_t bodyId = 0;
-    bool bodyOk = false;
-    if (profile && profile->body_id < 5) {
-        // 存档里的 bodyId 可以是任意合法外形；若不在本品种允许列表里也保留存档值
-        bodyId = profile->body_id;
-        bodyOk = true;
-    }
-    if (!bodyOk) {
-        if (sd.body_count > 1) {
-            bodyId = sd.bodies[rnd_int(sd.body_count)];
-        } else {
-            bodyId = sd.bodies[0];
-        }
-    }
-    const BodyDef &bd = body_def(bodyId);
-
-    uint8_t paint = 0;
-    if (profile && profile->paint < 4) {
-        paint = profile->paint;
-    } else if (sd.paint < 4) {
-        paint = sd.paint;
-    } else {
-        // 参考实现：styles = ['duo','duo','rainbow','mono','mono']（重复即权重）
-        static const uint8_t styles[5] = {PAINT_DUO, PAINT_DUO, PAINT_RAINBOW, PAINT_MONO, PAINT_MONO};
-        paint = styles[rnd_int(5)];
-    }
+    const uint8_t glen = (uint8_t)strlen(sd.glyph);
 
     Fish &f = fish_[fish_n_];
     f = Fish();
     f.species = sp;
-    f.body_id = bodyId;
-    f.body_len = bd.len;
-    memcpy(f.body, bd.codes, 8);
-    f.color = profile ? profile->color : sd.color;
-    f.paint = paint;
-    f.accent = profile ? profile->accent : C_ACCENTS[rnd_int(5)];
-    f.hue = profile ? (uint8_t)(profile->hue % 5) : (uint8_t)rnd_int(5);
+    f.body_id = sp;
+    f.body_len = glen < sizeof(f.body) ? glen : (uint8_t)(sizeof(f.body) - 1);
+    memcpy(f.body, sd.glyph, f.body_len);
+    f.body[f.body_len] = 0;
+    f.span = fish_span_px(f) / (float)CELL_W;
+    if (profile && profile->color) {
+        f.color = profile->color;
+    } else if (rnd(0, 1) < 0.2f) {
+        f.color = C_ALT_FISH[rnd_int(8)];
+    } else {
+        f.color = sd.color;
+    }
+    // 参考实现的景深明暗：部分鱼略暗，营造前后层次
+    {
+        const float roll = rnd(0, 1);
+        if (roll < 0.25f) f.depthK = rnd(0.62f, 0.76f);
+        else if (roll < 0.70f) f.depthK = rnd(0.78f, 0.90f);
+        else f.depthK = rnd(0.92f, 1.0f);
+    }
     f.greed = profile ? clampf(profile->greed, 0.5f, 2.0f) : sd.greed * rnd(0.85f, 1.2f);
     f.satiety = profile ? clampf(profile->satiety, 0, 100) : (initSat ? clampf(*initSat, 0, 100) : 72.0f);
     f.rest = profile ? profile->rest : (rnd(0, 1) < 0.35f);
     f.base = sd.base * FISH_SPEED;
 
-    // 分配编号：小丑鱼优先 1，其余 2..8
+    // 分配编号：默认鱼优先 1，其余 2..8
     bool used[9] = {false};
     for (int i = 0; i < fish_n_; i++) used[fish_[i].id] = true;
     if (profile && profile->id >= 1 && profile->id <= 8 && !used[profile->id] &&
-        (profile->id != 1 || sp == SP_CLOWN)) {
+        (profile->id != 1 || sp == SP_SNAPPER)) {
         f.id = profile->id;
-    } else if (sp == SP_CLOWN && !used[1]) {
+    } else if (sp == SP_SNAPPER && !used[1]) {
         f.id = 1;
     } else {
         f.id = 1;
@@ -320,7 +374,7 @@ bool Tank::add_fish_internal(const FishSave *profile, uint8_t forcedSpecies, flo
         }
     }
 
-    f.x = rnd(3.0f, (float)(COLS - 4) - f.body_len);
+    f.x = rnd(3.0f, (float)(COLS - 4) - f.span);
     f.y = rnd(WATER_TOP + 1.0f, WATER_BOTTOM - 0.4f);
     f.targetY = f.y;
     f.dir = rnd(0, 1) < 0.5f ? -1 : 1;
@@ -344,7 +398,7 @@ bool Tank::add_fish(int species, float satiety) {
 
 bool Tank::remove_fish() {
     for (int i = fish_n_ - 1; i >= 0; i--) {
-        if (fish_[i].species != SP_CLOWN) {
+        if (fish_[i].species != SP_SNAPPER) {
             for (int j = i; j < fish_n_ - 1; j++) fish_[j] = fish_[j + 1];
             fish_n_--;
             petFish_ = -1;
@@ -374,15 +428,15 @@ void Tank::begin(uint32_t now_ms, const TankSave *save, float offline_starve) {
 
     if (save && save->fish_count > 0) {
         sandSeed_ = save->sand_seed ? save->sand_seed : (uint16_t)(1 + rnd_int(999));
-        // 第一条必须是小丑：有就把小丑挪到最前，没有就补一条
-        int order[8], n = 0, clownIdx = -1;
+        // 第一条必须是招牌红鲷：有就把红鲷挪到最前，没有就补一条
+        int order[8], n = 0, defaultIdx = -1;
         for (int i = 0; i < save->fish_count && i < 8; i++) {
-            if (save->fish[i].species == SP_CLOWN && clownIdx < 0) clownIdx = i;
+            if (save->fish[i].species == SP_SNAPPER && defaultIdx < 0) defaultIdx = i;
         }
-        if (clownIdx >= 0) order[n++] = clownIdx;
+        if (defaultIdx >= 0) order[n++] = defaultIdx;
         for (int i = 0; i < save->fish_count && i < 8; i++)
-            if (i != clownIdx) order[n++] = i;
-        if (clownIdx < 0) add_fish_internal(nullptr, SP_CLOWN, nullptr);
+            if (i != defaultIdx) order[n++] = i;
+        if (defaultIdx < 0) add_fish_internal(nullptr, SP_SNAPPER, nullptr);
         for (int k = 0; k < n && fish_n_ < 8; k++) {
             FishSave p = save->fish[order[k]];
             p.satiety = clampf(p.satiety - offline_starve, 0, 100);
@@ -406,7 +460,7 @@ void Tank::begin(uint32_t now_ms, const TankSave *save, float offline_starve) {
         }
     } else {
         sandSeed_ = (uint16_t)(1 + rnd_int(999));
-        add_fish_internal(nullptr, SP_CLOWN, nullptr);
+        add_fish_internal(nullptr, SP_SNAPPER, nullptr);
         while (fish_n_ < 3) add_fish_internal(nullptr, 0xFF, nullptr);
         seed_plants();
     }
@@ -427,11 +481,11 @@ void Tank::snapshot(TankSave &out) const {
         FishSave &s = out.fish[i];
         s.id = f.id;
         s.species = f.species;
-        s.body_id = f.body_id;
-        s.paint = f.paint;
-        s.hue = f.hue;
+        s.body_id = f.species;
+        s.paint = 0;
+        s.hue = 0;
         s.color = f.color;
-        s.accent = f.accent;
+        s.accent = 0;
         s.greed = f.greed;
         s.satiety = floorf(f.satiety * 10.0f + 0.5f) / 10.0f;
         s.rest = f.rest;
@@ -492,7 +546,7 @@ void Tank::spawn_heart(const Fish &f) {
         heart_n_--;
     }
     Heart &h = hearts_[heart_n_++];
-    h.x = f.x + f.body_len / 2.0f + rnd(-0.5f, 0.5f);
+    h.x = f.x + f.span / 2.0f + rnd(-0.5f, 0.5f);
     h.y = f.y - 0.6f;
     h.vy = HEART_RISE * rnd(0.85f, 1.2f);
     h.sway = rnd(0, 6.28f);
@@ -501,8 +555,23 @@ void Tank::spawn_heart(const Fish &f) {
 }
 
 void Tank::clamp_fish(Fish &f) {
-    f.x = clampf(f.x, 0, (float)(COLS - f.body_len));
+    f.x = clampf(f.x, 0, (float)COLS - f.span);
     f.y = clampf(f.y, FISH_TOP, WATER_BOTTOM - 0.2f);
+}
+
+void Tank::wrap_fish(Fish &f) {
+    f.y = clampf(f.y, FISH_TOP, WATER_BOTTOM - 0.2f);
+    const float out = 0.4f;
+    const float pad = f.span + out;
+    if (f.x > COLS + out) {
+        f.x = -pad;
+        f.think = rnd(0.5f, 1.6f);
+        f.targetY = rnd(FISH_TOP + 0.8f, WATER_BOTTOM - 1.6f);
+    } else if (f.x < -pad) {
+        f.x = (float)COLS + out;
+        f.think = rnd(0.5f, 1.6f);
+        f.targetY = rnd(FISH_TOP + 0.8f, WATER_BOTTOM - 1.6f);
+    }
 }
 
 void Tank::pour_all() {
@@ -519,7 +588,7 @@ void Tank::pour_all() {
     }
     for (int i = 0; i < n; i++) {
         Fish &f = fish_[i];
-        f.x = clampf(cx + rnd(-4, 4), 1.5f, (float)(COLS - 3) - f.body_len);
+        f.x = clampf(cx + rnd(-4, 4), 1.5f, (float)(COLS - 3) - f.span);
         f.y = WATER_TOP + rnd(0.2f, 1.2f);
         f.returning = false;
         f.dropY = rnd(5, 15);
@@ -642,9 +711,10 @@ void Tank::step_petting(float dt) {
         return;
     }
     Fish &f = fish_[fi];
-    static const float dwell[SP_COUNT] = {0.45f, 0.85f, 0.6f, 0.55f};
-    static const float heartGap[SP_COUNT] = {0.62f, 0.95f, 0.78f, 0.85f};
-    if (t_ - cursorStamp_ < dwell[f.species]) {
+    static const float dwell[4] = {0.45f, 0.85f, 0.6f, 0.55f};
+    static const float heartGap[4] = {0.62f, 0.95f, 0.78f, 0.85f};
+    const uint8_t arch = archetype(f.species);
+    if (t_ - cursorStamp_ < dwell[arch]) {
         petFish_ = -1;
         petTime_ = 0;
         return;
@@ -656,7 +726,7 @@ void Tank::step_petting(float dt) {
     }
     petTime_ += dt;
     f.petT = 0.25f;
-    const float cx = f.x + f.body_len / 2.0f;
+    const float cx = f.x + f.span / 2.0f;
     const int toward = cursorX_ > cx ? 1 : (cursorX_ < cx ? -1 : 0);
 
     if (f.satiety < PET_MIN_SAT) {
@@ -669,10 +739,10 @@ void Tank::step_petting(float dt) {
     } else {
         f.petHeart -= dt;
         if (f.petHeart <= 0) {
-            f.petHeart = heartGap[f.species] * rnd(0.8f, 1.55f);
+            f.petHeart = heartGap[arch] * rnd(0.8f, 1.55f);
             spawn_heart(f);
             ev_.heart++;
-            if (f.species == SP_CLOWN && toward) f.x += toward * 0.2f;
+            if (arch == ARCH_CLOWN && toward) f.x += toward * 0.2f;
         }
     }
 
@@ -696,13 +766,13 @@ void Tank::step_bumps(float dt) {
     for (int i = 0; i < fish_n_; i++) {
         Fish &a = fish_[i];
         if (a.bumpCool > 0 || a.scare > 0 || a.petT > 0 || a.mode == MODE_SLEEP) continue;
-        const float ax = a.x + a.body_len / 2.0f;
+        const float ax = a.x + a.span / 2.0f;
         for (int j = i + 1; j < fish_n_; j++) {
             Fish &b = fish_[j];
             if (b.bumpCool > 0 || b.scare > 0 || b.petT > 0 || b.mode == MODE_SLEEP) continue;
             if (fabsf(a.y - b.y) > 0.9f) continue;
-            const float bx = b.x + b.body_len / 2.0f;
-            const float reach = (a.body_len + b.body_len) / 4.0f;
+            const float bx = b.x + b.span / 2.0f;
+            const float reach = (a.span + b.span) / 4.0f;
             if (fabsf(ax - bx) > reach) continue;
             if (rnd(0, 1) > dt * 5.0f) continue;
             const int up = a.y <= b.y ? -1 : 1;
@@ -742,7 +812,7 @@ void Tank::step_hearts(float dt) {
 }
 
 uint8_t Tank::pick_mode(const Fish &f) {
-    float total = 5 + 3 + 2 + kSleepWeight[f.species] / 10.0f;
+    float total = 5 + 3 + 2 + kSleepWeight[archetype(f.species)] / 10.0f;
     float r = rnd(0, total);
     r -= 5;
     if (r <= 0) return MODE_CRUISE;
@@ -760,7 +830,7 @@ void Tank::step_fish(Fish &f, float dt) {
     f.petCool = fmaxf(0, f.petCool - dt);
     if (f.exciteT > 0) f.exciteT -= dt;
     if (f.emoteLife > 0) f.emoteLife -= dt;
-    const float cx = f.x + f.body_len / 2.0f;
+    const float cx = f.x + f.span / 2.0f;
 
     // 刚被倒进水里：直着往下砸
     if (f.falling) {
@@ -778,7 +848,7 @@ void Tank::step_fish(Fish &f, float dt) {
 
     // 胆小鱼受惊穿出缸外后游回来
     if (f.returning) {
-        const float minX = 0, maxX = (float)(COLS - f.body_len);
+        const float minX = 0, maxX = (float)COLS - f.span;
         f.dir = f.x < minX ? 1 : -1;
         f.x += f.dir * f.base * 2.6f * dt;
         f.y += sinf(t_ * 3.2f + f.seed) * 0.25f * dt;
@@ -829,11 +899,11 @@ void Tank::step_fish(Fish &f, float dt) {
             f.trail = 0.06f;
             spawn_bubble(mouth_of(f), f.y - 0.2f);
         }
-        if (f.species == SP_SHY) {
+        if (archetype(f.species) == ARCH_SHY) {
             f.y = clampf(f.y, FISH_TOP, WATER_BOTTOM - 0.2f);
-            if (f.scare <= 0 && (f.x < 0 || f.x > COLS - f.body_len)) f.returning = true;
+            if (f.scare <= 0 && (f.x < 0 || f.x > COLS - f.span)) f.returning = true;
         } else {
-            const float minX = 0, maxX = (float)(COLS - f.body_len);
+            const float minX = 0, maxX = (float)COLS - f.span;
             if (f.x <= minX) {
                 f.x = minX;
                 f.dir = 1;
@@ -924,7 +994,7 @@ void Tank::step_fish(Fish &f, float dt) {
     if (f.outT > 0) {
         f.outT -= dt;
         const float goal = f.hasScatter ? f.scatterX : f.x;
-        const float gap = goal - (f.x + f.body_len / 2.0f);
+        const float gap = goal - (f.x + f.span / 2.0f);
         if (fabsf(gap) > 2.0f) f.dir = gap > 0 ? 1 : -1;
         f.x += f.dir * f.base * 3.2f * dt;
         if (f.hasScatter) {
@@ -937,8 +1007,8 @@ void Tank::step_fish(Fish &f, float dt) {
 
     // 闲游 / 加速
     if (f.think <= 0) {
-        f.think = rnd(1.4f, 3.2f);
-        if (rnd(0, 1) < 0.45f) f.dir = -f.dir;
+        f.think = rnd(1.6f, 3.8f);
+        if (rnd(0, 1) < 0.35f) f.dir = -f.dir;
         if (f.mode == MODE_CRUISE || f.mode == MODE_BURST)
             f.targetY = rnd(WATER_TOP + 0.8f, WATER_BOTTOM - 1.6f);
     }
@@ -952,28 +1022,23 @@ void Tank::step_fish(Fish &f, float dt) {
     const float speed =
         (f.mode == MODE_BURST ? f.base * 2.9f : f.base) * hungerK * exciteK * 1.15f;
     // 摆尾脉冲：快速摆尾加速—滑行交替，不再是匀速直线
-    const float beat = 0.5f + 0.5f * sinf(t_ * 3.6f + f.seed * 1.7f);
-    const float glide = 0.62f + 0.58f * beat * beat;
+    const float beat = 0.5f + 0.5f * sinf(t_ * 3.4f + f.seed * 1.7f);
+    const float glide = 0.68f + 0.42f * beat * beat;
     f.x += f.dir * speed * glide * dt;
-    const float minX = 0, maxX = (float)(COLS - f.body_len);
-    if (f.x <= minX) {
-        f.x = minX;
-        f.dir = 1;
-    } else if (f.x >= maxX) {
-        f.x = maxX;
-        f.dir = -1;
-    }
+    // 参考实现：水平方向流畅穿出画面，再从另一侧游回来
+    wrap_fish(f);
     if (hunger_tier(f) == 3 && f.targetY < WATER_BOTTOM - 2.5f) f.targetY = WATER_BOTTOM - 2.5f;
     {
-        // 柔和趋近目标深度 + 持续上下起伏，游出波浪轨迹
-        const float bob = sinf(t_ * 1.9f + f.seed * 0.7f) * 0.85f;
-        const float dy = f.targetY + bob - f.y;
-        f.y += clampf(dy * 1.5f, -1.2f, 1.2f) * dt;
+        // 柔和趋近目标深度 + 持续上下起伏，速度平滑变化形成自然弧线
+        const float bob = sinf(t_ * 1.6f + f.seed * 0.7f) * 0.80f + sinf(t_ * 0.85f + f.seed * 1.3f) * 0.35f;
+        const float desiredVy = clampf((f.targetY + bob - f.y) * 0.85f, -0.95f, 0.95f);
+        f.vy += (desiredVy - f.vy) * fminf(1.0f, dt * 2.8f);
+        f.y += f.vy * dt;
     }
     if (rnd(0, 1) < dt * (f.mode == MODE_BURST ? 0.6f : 0.1f)) {
         spawn_bubble(mouth_of(f), f.y - 0.2f);
     }
-    clamp_fish(f);
+    f.y = clampf(f.y, FISH_TOP, WATER_BOTTOM - 0.2f);
 }
 
 bool Tank::teasing_crab() const {
@@ -992,13 +1057,13 @@ bool Tank::step_cursor_pull(Fish &f, float dt) {
         f.orbit = 0;
         return false;
     }
-    const float cx = f.x + f.body_len / 2.0f;
+    const float cx = f.x + f.span / 2.0f;
     const float vx = cx - cursorX_;
     const float vy = f.y - cursorY_;
     const float dist = hypotf(vx, vy);
     const float since = t_ - cursorStamp_;
 
-    if (f.species == SP_SHY) {
+    if (archetype(f.species) == ARCH_SHY) {
         if (dist > 5.5f) {
             f.orbit = 0;
             return false;
@@ -1014,7 +1079,7 @@ bool Tank::step_cursor_pull(Fish &f, float dt) {
         return true;
     }
 
-    if (f.species == SP_STILL) {
+    if (archetype(f.species) == ARCH_STILL) {
         if (since < 1.8f || dist > 11.0f) {
             f.orbit = 0;
             return false;
@@ -1033,7 +1098,7 @@ bool Tank::step_cursor_pull(Fish &f, float dt) {
         return true;
     }
 
-    if (f.species == SP_CLOWN) {
+    if (archetype(f.species) == ARCH_CLOWN) {
         if (teasing_crab()) {
             f.orbit = 0;
             if (dist < 6.0f) {
@@ -1058,7 +1123,7 @@ bool Tank::step_cursor_pull(Fish &f, float dt) {
         const float err = clampf((r - 2.2f) * 1.0f, -1.6f, 1.6f);
         f.x += (tx * f.base * 1.3f - ux * err * 3.0f) * dt;
         f.y += (ty * f.base * 0.7f - uy * err * 2.2f) * dt;
-        f.x = clampf(f.x, 0, (float)(COLS - f.body_len));
+        f.x = clampf(f.x, 0, (float)COLS - f.span);
         f.dir = tx >= 0 ? 1 : -1;
         f.mode = MODE_CRUISE;
         if (f.modeT < 2.0f) f.modeT = 2.0f;
@@ -1070,7 +1135,7 @@ bool Tank::step_cursor_pull(Fish &f, float dt) {
     f.orbit = 0;
     if (since > 0.7f || dist > 6.5f) return false;
     f.dir = cursorX_ > cx ? 1 : -1;
-    const float gap = cursorX_ - f.body_len / 2.0f - f.x;
+    const float gap = cursorX_ - f.span / 2.0f - f.x;
     if (fabsf(gap) > 3.0f) f.x += (gap > 0 ? 1 : -1) * f.base * 0.4f * dt;
     if (fabsf(vy) > 1.0f) f.y += (vy > 0 ? -1 : 1) * 0.6f * dt;
     f.mode = MODE_CRUISE;
@@ -1133,7 +1198,7 @@ void Tank::step_plants(float dt) {
         for (int j = 0; j < fish_n_; j++) {
             const Fish &f = fish_[j];
             if (f.mode == MODE_SLEEP || f.mode == MODE_IDLE) continue;
-            const float d = f.x + f.body_len / 2.0f - pl.x;
+            const float d = f.x + f.span / 2.0f - pl.x;
             if (fabsf(d) < 5.0f) target += f.dir * (1.0f - fabsf(d) / 5.0f) * 2.0f;
         }
         pl.push += (target - pl.push) * fminf(1.0f, dt * 3.5f);
@@ -1179,7 +1244,7 @@ void Tank::step_water(float dt) {
             const float resist = f.mode == MODE_SLEEP ? 1.15f : 0.9f;
             f.x += wvx * dt * 1.8f * waterK * resist;
             f.y += wvy * dt * 1.05f * waterK * resist;
-            clamp_fish(f);
+            wrap_fish(f);
             if (wake && f.mode == MODE_SLEEP) {
                 f.mode = MODE_CRUISE;
                 f.modeT = rnd(3, 6);
@@ -1272,7 +1337,7 @@ void Tank::yield_to_fish(float dt, float cx) {
         const Fish &f = fish_[i];
         if (f.mode == MODE_SLEEP) continue;
         if (f.y < crab_.y - 2.2f) continue;
-        const float dx = f.x + f.body_len / 2.0f - cx;
+        const float dx = f.x + f.span / 2.0f - cx;
         if (fabsf(dx) > 5.5f) continue;
         const float p = crab_.mode == CRAB_SLEEP ? dt * 0.18f : dt * 2.2f;
         if (rnd(0, 1) >= p) continue;
@@ -1429,7 +1494,7 @@ bool Tank::wants_pellet(Fish &f, const Pellet &p) {
 }
 
 int Tank::nearest_pellet(Fish &f) {
-    const float cx = f.x + f.body_len / 2.0f;
+    const float cx = f.x + f.span / 2.0f;
     int best = -1;
     float bestD = 1e9f;
     for (int i = 0; i < pellet_n_; i++) {
@@ -1469,7 +1534,7 @@ int Tank::fish_at_cell(float c, float r) const {
     for (int i = 0; i < fish_n_; i++) {
         const Fish &f = fish_[i];
         const int c0 = lroundf(f.x);
-        if (lroundf(f.y) == rr && c >= c0 - 1 && c <= c0 + f.body_len) return i;
+        if (lroundf(f.y) == rr && c >= c0 - 1 && c <= c0 + ceilf(f.span)) return i;
     }
     return -1;
 }
@@ -1556,10 +1621,10 @@ void Tank::put(float c, float r, uint8_t ch, uint16_t color, bool outline) {
 }
 
 uint16_t Tank::fish_look_color(const Fish &f, int i, int len) const {
-    if (f.paint == PAINT_CLOWN) return i < 7 ? C_CLOWN_BANDS[i] : f.color;
-    if (f.paint == PAINT_DUO) return (i == 0 || i == len - 1) ? f.accent : f.color;
-    if (f.paint == PAINT_RAINBOW) return C_RAINBOW[(f.hue + i) % 5];
-    return f.color;
+    (void)i;
+    (void)len;
+    // 参考实现：整条鱼统一本色，按深度层做亮度衰减
+    return gfx::scale565(f.color, (int)(f.depthK * 256.0f));
 }
 
 uint16_t Tank::fish_char_color(const Fish &f, int i, int len) const {
@@ -1571,15 +1636,15 @@ uint16_t Tank::fish_char_color(const Fish &f, int i, int len) const {
 
 int Tank::fish_wave_px(const Fish &f, int i, int len) const {
     if (len <= 1) return 0;
-    // 尾巴摆幅大、头部轻微点头；一个正弦波沿鱼身传播
-    const float tailW =
-        f.dir > 0 ? (float)(len - 1 - i) / (float)(len - 1) : (float)i / (float)(len - 1);
+    // 参考实现：整条鱼身按绘制顺序传播的行进正弦波
+    const int drawIdx = f.dir > 0 ? i : len - 1 - i;
     float amp = 1.0f;
-    if (f.mode == MODE_SLEEP) amp = 0.4f;
-    else if (f.mode == MODE_IDLE) amp = 0.7f;
+    if (f.mode == MODE_SLEEP) amp = 0.35f;
+    else if (f.mode == MODE_IDLE) amp = 0.65f;
     else if (f.mode == MODE_BURST) amp = 1.25f;
-    const float wave = sinf(t_ * 7.5f + f.seed - (float)i * 0.85f);
-    return lroundf(wave * (0.35f + 2.6f * tailW) * amp);
+    const float wave =
+        sinf(t_ * FISH_SWIM_WAVE_SPEED + f.seed - (float)drawIdx * FISH_SWIM_WAVE_SPACING);
+    return lroundf(wave * FISH_SWIM_WAVE_AMPLITUDE * amp);
 }
 
 void Tank::compose() {
@@ -1588,7 +1653,6 @@ void Tank::compose() {
         bufOutline_[i] = 1;
     }
     draw_dust();
-    draw_plants();
 
     for (int i = 0; i < pellet_n_; i++) {
         const Pellet &p = pellets_[i];
@@ -1606,12 +1670,12 @@ void Tank::compose() {
         const int c0 = lroundf(f.x), r = lroundf(f.y);
         const int len = f.body_len;
         if (f.mode == MODE_SLEEP) {
-            put((float)(c0 + len + 1), (float)(r - 1), ((int)(t_ * 0.8f) % 2 == 0) ? 'z' : 'Z',
+            put((float)(c0 + lroundf(f.span) + 1), (float)(r - 1), ((int)(t_ * 0.8f) % 2 == 0) ? 'z' : 'Z',
                 gfx::rgb(0x2f8e89));
         }
         if (f.emote && f.emoteLife > 0) {
             const float k = fminf(1.0f, f.emoteLife / 1.2f);
-            put((float)(c0 + len / 2), (float)(r - 1), f.emote,
+            put((float)(c0 + lroundf(f.span) / 2), (float)(r - 1), f.emote,
                 gfx::mix565(gfx::rgb(0x2b4a4a), gfx::rgb(0xc9f7f2), (int)(k * 256.0f)));
         }
     }
@@ -1634,23 +1698,64 @@ void Tank::draw_dust() {
     for (int i = 0; i < 10; i++) put(dust_[i].x, dust_[i].y, CH_DOT, C_DUST);
 }
 
-void Tank::draw_plants() {
+void Tank::render_plants(gfx::Canvas &c) {
+    // 参考 ASCII-Aquarium 的水草：双线像素叶片 + 渐变三段色 + 2~5 根侧枝
+    const int y0 = PAD_Y + (SEABED_ROW - 1) * CELL_H + 4;
     for (int i = 0; i < plant_n_; i++) {
         const Plant &pl = plants_[i];
         const PlantTone &tone = C_PLANT_TONES[pl.tone < 4 ? pl.tone : 0];
-        const uint16_t plantColor = tone.color;
-        const uint16_t plantDim = gfx::mix565(tone.dim, plantColor, 0.3f * 256.0f);
-        const int h = lroundf(pl.h);
-        for (int k = 0; k < h; k++) {
-            const float t = (float)(k + 1) / (float)h;
-            const float wave = sinf(t_ * pl.rate + pl.phase - k * 0.3f) * pl.amp * t;
-            const int off = lroundf(wave + pl.push * powf(t, 1.15f));
-            const int lift = lroundf(pl.flowY * powf(t, 1.4f));
-            const int r = SEABED_ROW - 1 - k + lift;
-            const int idx = off > 0 ? 2 : (off < 0 ? 1 : 0);
-            uint8_t ch = k == 0 ? '|' : (idx == 0 ? '|' : (idx == 2 ? ')' : '('));
-            if (pl.bud && k == h - 1) ch = CH_DEG;
-            put(pl.x + off, (float)r, ch, t < 0.45f ? plantDim : plantColor);
+        const float bx = clampf(pl.x * CELL_W, 6.0f, (float)gfx::W - 6.0f);
+        const float bladeH = clampf(pl.h * 7.0f, 20.0f, 66.0f);
+        const float swaySpeed = pl.rate * 1.6f;
+        const float sway =
+            sinf(t_ * (0.8f + 0.09f * i) * swaySpeed + i * 0.7f) * pl.amp * 2.2f;
+
+        auto pointAt = [&](float u, float &ox, float &oy) {
+            const float bodyWave =
+                sinf(t_ * (1.05f + i * 0.025f) * swaySpeed - u * 5.1f + i * 0.72f);
+            const float ripple = sinf(t_ * 0.72f * swaySpeed + u * 9.0f + i * 1.31f);
+            const float bend = sway * u * (0.20f + 0.80f * u);
+            const float travel = bodyWave * (1.0f + bladeH * 0.055f) * u * u;
+            const float detail = ripple * 1.2f * u;
+            ox = bx + bend + travel + detail + pl.push * 3.0f * u;
+            oy = (float)y0 - u * bladeH + pl.flowY * u;
+        };
+
+        // 阴影线（双线效果）
+        int sxPrev = 0, syPrev = 0;
+        for (int s = 0; s <= 8; s++) {
+            const float u = (float)s / 8.0f;
+            float ox, oy;
+            pointAt(u, ox, oy);
+            const int px = lroundf(ox) + 1, py = lroundf(oy) + 1;
+            if (s > 0 && u < 0.78f) gfx::line(c, sxPrev, syPrev, px, py, tone.dark, 150);
+            sxPrev = px;
+            syPrev = py;
+        }
+        // 主叶片：根深、身中、尖亮
+        int pxPrev = 0, pyPrev = 0;
+        for (int s = 0; s <= 8; s++) {
+            const float u = (float)s / 8.0f;
+            float ox, oy;
+            pointAt(u, ox, oy);
+            const int px = lroundf(ox), py = lroundf(oy);
+            const uint16_t col = u < 0.38f ? tone.dark : (u < 0.76f ? tone.mid : tone.tip);
+            if (s > 0) gfx::line(c, pxPrev, pyPrev, px, py, col, 235);
+            pxPrev = px;
+            pyPrev = py;
+        }
+        // 侧枝
+        const int branches = clampi((int)(bladeH / 14.0f), 2, 5);
+        for (int b = 0; b < branches; b++) {
+            const float u = clampf(0.30f + b * 0.14f + ((i + b) % 3) * 0.018f, 0.0f, 0.88f);
+            float ox, oy;
+            pointAt(u, ox, oy);
+            const float branchLen = 5.5f + (float)((i * 3 + b * 5) % 5);
+            const float side = ((i + b) & 1) ? 1.0f : -1.0f;
+            const float wiggle = sinf(t_ * 1.8f + i * 0.9f + b * 1.7f) * 1.2f;
+            const int ex = lroundf(ox + side * (branchLen * 0.58f + fabsf(sway) * 0.05f) + wiggle);
+            const int ey = lroundf(oy - branchLen * 0.78f);
+            gfx::line(c, lroundf(ox), lroundf(oy), ex, ey, (b & 1) ? tone.dark : tone.mid, 220);
         }
     }
 }
@@ -1701,33 +1806,23 @@ void Tank::draw_crab() {
         }
     };
 
-    putRec(x, by, '_', crabLeg);
-    putRec(x + 1, by, '/', crabLeg);
-    putRec(x + 7, by, '\\', crabLeg);
-    putRec(x + 8, by, '_', crabLeg);
-
-    putRec(x + 2, by, '(', crabBody);
-    putRec(x + 3, by, '_', crabBody);
-    putRec(x + 4, by, '^', crabBody);
-    putRec(x + 5, by, '_', crabBody);
-    putRec(x + 6, by, ')', crabBody);
+    const bool stepping = fabsf(crab.speed) > 0.15f;
+    const bool stepPhase = ((int)crab.stride) % 2 == 0;
+    putRec(x, by, '(', crabBody);
+    putRec(x + 4, by, ')', crabBody);
+    putRec(x + 1, by, stepping && stepPhase ? '\'' : '_', crabBody);
+    putRec(x + 2, by, '^', crabBody);
+    putRec(x + 3, by, stepping && !stepPhase ? '\'' : '_', crabBody);
 
     putRec(x, by - 1, left, clawCo);
-    putRec(x + 8, by - 1, right, clawCo);
+    putRec(x + 4, by - 1, right, clawCo);
 
     if (asleep) {
+        putRec(x + 1, by - 1, '-', crabEyeDim);
         putRec(x + 3, by - 1, '-', crabEyeDim);
-        putRec(x + 5, by - 1, '-', crabEyeDim);
     } else if (!blink) {
+        putRec(x + 1, by - 1, '.', crabEye);
         putRec(x + 3, by - 1, '.', crabEye);
-        putRec(x + 5, by - 1, '.', crabEye);
-    }
-
-    if (!asleep) {
-        const bool stepping = fabsf(crab.speed) > 0.15f;
-        const bool stepPhase = ((int)crab.stride) % 2 == 0;
-        putRec(x + 2, by + 1, stepping && stepPhase ? '\'' : 'v', crabLeg);
-        putRec(x + 6, by + 1, stepping && !stepPhase ? '\'' : 'v', crabLeg);
     }
 }
 
@@ -1800,17 +1895,21 @@ void Tank::render_glow(gfx::Canvas &c) {
     // 鱼：各鱼本色的加色光晕
     for (int fi = 0; fi < fish_n_; fi++) {
         const Fish &f = fish_[fi];
-        const int c0 = lroundf(f.x), r = lroundf(f.y);
+        const int baseX = PAD_X + lroundf(f.x * CELL_W);
+        const int baseY = PAD_Y + lroundf(f.y * CELL_H);
         const int len = f.body_len;
         const float glowK = clampf(body_size(len).glowK, 0.6f, 1.05f);
         const float breath = f.glowT > 0 ? 1.0f : 0.0f;
         int strength = (int)((24 + 12 * breath) * glowK);
         if (f.mode == MODE_SLEEP) strength = strength * 6 / 10;
+        int cursor = 0;
         for (int i = 0; i < len; i++) {
-            const uint8_t ch = f.dir > 0 ? f.body[i] : mirror_code(f.body[len - 1 - i]);
+            const uint8_t ch = draw_char(f, i);
+            const GlyphInk &ik = glyph_ink(ch);
+            const int off = cursor - (ik.maxX >= ik.minX ? ik.minX : 0);
             const uint16_t col = fish_char_color(f, i, len);
-            glyph_glow(c, PAD_X + (c0 + i) * CELL_W, PAD_Y + r * CELL_H + fish_wave_px(f, i, len),
-                       ch, col, strength);
+            glyph_glow(c, baseX + off, baseY + fish_wave_px(f, i, len), ch, col, strength);
+            cursor += glyph_advance(ch);
         }
     }
     // 螃蟹：统一暖橙
@@ -1838,22 +1937,29 @@ void Tank::render_grid(gfx::Canvas &c) {
             gfx::grid_glyph(c, PAD_X + col * CELL_W, PAD_Y + r * CELL_H, ch, bufCo_[i], 255);
         }
     }
-    // 鱼：逐字符上下偏移做摆尾游动，画在网格之上
+    // 鱼：按字形墨迹宽度紧凑排布，逐字符上下偏移做摆尾游动，画在网格之上
     for (int fi = 0; fi < fish_n_; fi++) {
         const Fish &f = fish_[fi];
-        const int c0 = lroundf(f.x), r = lroundf(f.y);
+        const int baseX = PAD_X + lroundf(f.x * CELL_W);
+        const int baseY = PAD_Y + lroundf(f.y * CELL_H);
         const int len = f.body_len;
+        int cursor = 0;
         for (int i = 0; i < len; i++) {
-            const uint8_t ch = f.dir > 0 ? f.body[i] : mirror_code(f.body[len - 1 - i]);
-            gfx::grid_glyph(c, PAD_X + (c0 + i) * CELL_W,
-                            PAD_Y + r * CELL_H + fish_wave_px(f, i, len) + 1, ch,
+            const uint8_t ch = draw_char(f, i);
+            const GlyphInk &ik = glyph_ink(ch);
+            const int off = cursor - (ik.maxX >= ik.minX ? ik.minX : 0);
+            gfx::grid_glyph(c, baseX + off, baseY + fish_wave_px(f, i, len) + 1, ch,
                             gfx::rgb(0x02080b), 110);
+            cursor += glyph_advance(ch);
         }
+        cursor = 0;
         for (int i = 0; i < len; i++) {
-            const uint8_t ch = f.dir > 0 ? f.body[i] : mirror_code(f.body[len - 1 - i]);
-            gfx::grid_glyph(c, PAD_X + (c0 + i) * CELL_W,
-                            PAD_Y + r * CELL_H + fish_wave_px(f, i, len), ch,
+            const uint8_t ch = draw_char(f, i);
+            const GlyphInk &ik = glyph_ink(ch);
+            const int off = cursor - (ik.maxX >= ik.minX ? ik.minX : 0);
+            gfx::grid_glyph(c, baseX + off, baseY + fish_wave_px(f, i, len), ch,
                             fish_char_color(f, i, len), 255);
+            cursor += glyph_advance(ch);
         }
     }
 }
@@ -1861,6 +1967,7 @@ void Tank::render_grid(gfx::Canvas &c) {
 void Tank::render(gfx::Canvas &c) {
     render_backdrop(c);
     compose();
+    render_plants(c);
     render_sand(c);
     render_glow(c);
     render_grid(c);

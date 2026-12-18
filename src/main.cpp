@@ -4,6 +4,7 @@
 // 音量：电量页底部滑块拖动，或电量页 PLUS/MINUS 短按 ±10%，或网页滑块、串口 +/-。
 #include <Arduino.h>
 #include <esp_heap_caps.h>
+#include <esp_system.h>
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -592,6 +593,21 @@ void setup() {
     Serial.begin(115200);
     delay(300);
     Serial.println("\n=== 赛博鱼缸 CyberAquarium ===");
+    const esp_reset_reason_t rr = esp_reset_reason();
+    const char *rrs = "UNKNOWN";
+    switch (rr) {
+        case ESP_RST_POWERON: rrs = "POWERON"; break;
+        case ESP_RST_SW: rrs = "SW_RESTART"; break;
+        case ESP_RST_PANIC: rrs = "PANIC"; break;
+        case ESP_RST_INT_WDT: rrs = "INT_WDT"; break;
+        case ESP_RST_TASK_WDT: rrs = "TASK_WDT"; break;
+        case ESP_RST_WDT: rrs = "WDT"; break;
+        case ESP_RST_BROWNOUT: rrs = "BROWNOUT"; break;
+        case ESP_RST_DEEPSLEEP: rrs = "DEEPSLEEP"; break;
+        case ESP_RST_EXT: rrs = "EXT_RESET"; break;
+        default: break;
+    }
+    Serial.printf("[sys] reset reason: %s (%d)\n", rrs, (int)rr);
 
     settings_load(s_cfg);
 
@@ -634,6 +650,7 @@ void setup() {
 
     update_battery(millis());
     update_info(millis());
+    Serial.printf("[sys] reset reason: %s (%d)\n", rrs, (int)rr);
     net_init();
 
     Serial.println("[sys] 就绪");
