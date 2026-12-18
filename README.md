@@ -1,0 +1,192 @@
+# 赛博鱼缸 CyberAquarium
+
+基于 **微雪 ESP32-S3-Touch-LCD-1.54**（带电池包和喇叭）+ **30mm 分光棱镜** 的桌面赛博鱼缸。
+鱼缸引擎移植自 [PanXingcheng01/cyber-aquarium](https://github.com/PanXingcheng01/cyber-aquarium)：24×18 字符网格、小丑/胆小/好奇/被动 4 种鱼、饥饿/追逐/睡觉/摸鱼/逗螃蟹等完整行为（鱼身与基础字符为 1px 细线手绘/常规体字形）。
+
+- 双击棱镜 **喂食**（在点到的位置撒食，鱼会冲过来抢）
+- 左右 **倾斜切页**：鱼缸 → 天气 → 时间 → 电量
+- **实时合成音效**：冒泡、落水、吃食、鱼窜动水流、螃蟹夹手、爱心、切页提示音 + 环境水声
+- 联网后自动 NTP 对时、Open-Meteo 天气，手机网页远程控制；断网/断电期间按离线速率扣减饱食度
+
+---
+
+## 硬件与摆放
+
+| 部件 | 说明 |
+| --- | --- |
+| 主控屏 | 微雪 ESP32-S3-Touch-LCD-1.54（ST7789 240×240、CST816 触摸、QMI8658 六轴、ES8311 + 喇叭、电池接口） |
+| 棱镜 | 30mm 立方体分光棱镜，放在屏幕上方 |
+| 供电 | USB 或电池包（电池供电时 PWR 长按可真正断电） |
+
+不放棱镜直接看屏幕时默认 `0`（正常方向）。放上 30mm 分光棱镜（屏幕朝上、45° 斜面朝向自己）通常需要改成 `2`（上下翻转）。
+方向不对时，长按 **PLUS**（或网页 / 串口 `x`）在 4 种方向间循环：正常 / 左右镜像 / 上下翻转 / 旋转 180°，满意后自动存入 NVS。触摸坐标会跟着方向自动逆映射。
+
+---
+
+## 操作说明
+
+### 棱镜触摸
+
+| 手势 | 作用 |
+| --- | --- |
+| **双击** | 喂食：在双击位置撒 1~3 颗鱼食；点在鱼缸外则落到水面中间。在任何信息页双击也会先切回鱼缸 |
+| 单击 | 延迟 320ms 判定：点到鱼 = 吓跑，点到螃蟹 = 被夹；空白水面无效 |
+| 按住 | 按住不动 = 摸鱼（会冒爱心）；按住拖动 = 光标吸引鱼群、逗螃蟹 |
+| 信息页单击 | 回到鱼缸页（电量页底部音量条除外） |
+| 电量页拖动底部音量条 | 实时调节音量（松手保存并提示 `音量 xx%`），不会切回鱼缸 |
+
+### 按键
+
+| 按键 | 短按 | 长按 |
+| --- | --- | --- |
+| **PLUS**（GPIO4） | 在水面撒一把（12 颗）；**电量页：音量 +10%** | ≥1.2s：切换棱镜画面方向 |
+| **MINUS**（GPIO0/BOOT） | 下一页；**电量页：音量 -10%** | ≥1.2s：声音开 / 关 |
+| **PWR**（GPIO5） | — | ≥1.5s：保存存档与设置并关机 |
+
+### 倾斜切页
+
+把板子立起来（屏幕朝向棱镜/自己）之后：
+- 开机后立稳约 0.4 秒自动记录“基准角度”，之后**右倾超过 27°** 切到下一页，**左倾超过 27°** 切到上一页；回正到 12° 以内才能再次触发，冷却 900ms。
+- 每次切页会搅动一下水、播放上行/下行提示音并弹出页面名。
+- 如果方向相反或轴不对，改 [include/config.h](include/config.h) 里的 `kImuTiltSign` / `kImuSwapXY`；串口输入 `t` 可打开 IMU 实时角度输出用于校准。
+
+### 页面
+
+1. **鱼缸**：字符画鱼缸（`><(((o>` 细线字符鱼、水草、沙床、螃蟹），无底部状态栏
+2. **天气**：2 倍放大的 ASCII 天气图标（晴/月/多云/阴/雾/雨/雪/雷）、大号温度、体感/湿度/风速、城市与更新时间；未配网时显示配网热点与密码提示
+3. **时间**：大号 HH:MM、秒进度条、年月日星期、NTP 状态
+4. **电量**：大号百分比、分段电池条（充电时高光扫动）、充电中/电池供电/外接电源、电压、WiFi 信号、底部音量滑块（点/拖动或 PLUS/MINUS 短按 ±10%）
+
+夜间 22:00–07:00 自动把背光降到设置值的 55%。
+
+---
+
+## 声音
+
+ES8311 + I2S（22050Hz，核心 0 独立任务）：
+
+- 环境声：内嵌实录水泡冒泡声循环（`assets/water-bubbling.mp3` 解码为 `src/board/bubble_pcm.c`，首尾交叉淡化无缝循环）
+- 气泡破：从同一段实录冒泡声中随机截取一小段播放
+- 鱼食落水 / 搅水：低通噪声 + 低沉扑通
+- 吃食：含糊短促的“啵”
+- 鱼窜动 / 受惊：低通带噪声扫频（水流声）
+- 螃蟹夹手：闷闷的短“噗”
+- 摸鱼爱心：温暖低五度双音
+- 切页：三颗柔和水滴音（上行 / 下行）
+
+合成音效使用圆滑钟形包络和低通滤波，偏柔和的“水里咕噜”质感；实录冒泡声保持原样，只做整体限幅。
+
+默认音量 **20%**（总增益 `kMaster = 0.60`，NVS 键 `vol3` 会覆盖旧固件默认的 60%/40%）。调节方式：
+- **电量页底部滑块**：点按或拖动，松手保存并弹出 `音量 xx%`
+- **电量页 PLUS / MINUS 短按**：每次 ±10%（长按仍为画面翻转 / 声音开关）
+- **手机网页控制台**：音量滑块（步进 5%）
+- **串口**：`+` / `=` 加 10%，`-` 减 10%，`v` 查询当前音量
+
+---
+
+## 配网与手机控制
+
+1. 首次开机（或没有保存过 WiFi）自动进入配网：热点 **`CyberTank-XXXX`**，密码 **`12345678`**。
+2. 手机连接该热点，强制门户会自动弹出（或手动打开 `http://192.168.4.1/`）。
+3. 选择扫描到的 WiFi（或手填名称）、输入密码、选择天气城市，保存后设备重启并连接。
+4. 之后手机/电脑与鱼缸在同一 WiFi 下，浏览器打开鱼缸 IP 即可：
+   - 投喂一把 / 搅水 / 换水 / 换景
+   - 切换页面（上一页 / 下一页 / 指定页）
+   - 加鱼 / 减鱼 / 画面翻转 / 声音开关
+   - 亮度、音量滑块
+   - 重新配网（清除已保存 WiFi 并重启）
+
+时间用 NTP（aliyun / cloudflare，CST-8）；天气用 Open-Meteo（免 key），每 30 分钟刷新，失败 20 秒重试。
+重启联上 NTP 后，会根据存档里的时间戳按离线速率（正常的 0.1 倍，约每小时 -2%，单次最多 -60%）补扣饥饿。
+
+> 字库里的汉字是预生成的（[tools/gen_font.py](tools/gen_font.py)），新增 UI 文案时把用到的汉字加进脚本里的 `CJK` 再重新生成即可，缺字会显示为 `?`。
+
+---
+
+## 串口调试（115200）
+
+上电后串口（USB CDC）接受单字符命令：
+
+| 键 | 作用 |
+| --- | --- |
+| `1` `2` `3` `4` | 直接切到 鱼缸 / 天气 / 时间 / 电量 |
+| `n` / `p` | 下一页 / 上一页 |
+| `f` | 撒一把鱼食 |
+| `a` / `r` | 加一条鱼 / 减一条鱼 |
+| `q` / `e` / `w` | 换水 / 换景 / 搅水 |
+| `c` | 在屏幕中心单击（吓鱼/逗螃蟹） |
+| `x` | 循环切换画面翻转方向 |
+| `s` | 声音开/关 |
+| `+` / `-` | 音量 +10% / -10%（`=` 同 `+`） |
+| `v` | 查询当前音量 |
+| `t` | IMU 调试输出（原始三轴、角度、基准、armed 状态） |
+| `i` | 打印完整状态（页/鱼/饱食/电量/网络/天气/内存） |
+| `h` | 帮助 |
+
+---
+
+## 编译与烧录
+
+需要 Windows + Python 3.12 + PlatformIO（pioarduino 平台，core 3.x / ESP-IDF 5.5）。
+仓库自带包装脚本 `tools\pio.cmd`（清掉 Git Bash 的 `MSYSTEM`、把 PlatformIO 核心放短路径 `D:\pio`）。
+
+```bat
+tools\pio.cmd run                        :: 编译
+tools\pio.cmd run -t upload              :: USB 烧录（按住 BOOT 再插线可强制进下载模式）
+tools\pio.cmd device monitor             :: 串口日志
+```
+
+### 宿主机预览（不用开发板就能改画面）
+
+核心渲染与硬件无关，可编译成 Windows 程序输出 PNG 检查：
+
+```bash
+g++ -O2 -std=gnu++17 -Iinclude -Isrc tools/preview/main.cpp \
+    src/core/gfx.cpp src/core/ascii_tank.cpp src/core/pages.cpp src/core/font_gen.c \
+    -o build/preview.exe
+python tools/preview.py tank    # -> build/tank_sheet.png
+python tools/preview.py pages   # -> build/pages_sheet.png（含配网/未对时/低电量/雨雪等状态）
+python tools/preview.py wipe    # 切页过渡
+python tools/preview.py fish    # 各鱼种/配色近景
+python tools/preview.py anim    # 鱼缸动画 -> build/tank_anim.gif
+```
+
+### 重新生成字库 / 冒泡音频
+
+```bash
+python tools/gen_font.py          # 需要 Pillow 与系统字体 msyhbd.ttc / consolab.ttf
+python tools/gen_bubble_audio.py  # 需要 miniaudio；assets/water-bubbling.mp3 -> src/board/bubble_pcm.c
+```
+
+---
+
+## 目录结构
+
+```
+include/board_pins.h       板载引脚
+include/config.h           可调参数（翻转默认值、帧率、倾斜阈值、夜间、AP 前缀）
+src/core/gfx.{h,cpp}       240x240 RGB565 软件画布：混合/渐变、圆角框、位图文字、网格字形、画面变换
+src/core/font_gen.{h,c}    自动生成字库（GRID_FONT 9x12 + FONT_UI/UI_L/TITLE/BIG）
+src/core/ascii_tank.{h,cpp} 字符网格鱼缸引擎（行为 + 渲染，移植自参考仓库）
+src/core/pages.{h,cpp}     天气/时间/电量页、切页过渡、toast
+src/board/display.*        ST7789（GFX Library）+ 背光 PWM
+src/board/touch.*          CST816 触摸（SensorLib）
+src/board/imu.*            QMI8658 加速度计（SensorLib）
+src/board/buttons.*        三按键消抖
+src/board/power.*          电池 ADC / 充电检测 / BAT_EN
+src/board/audio.*          ES8311 + I2S 音频输出（实录冒泡循环 + 合成音效）
+src/board/bubble_pcm.*     内嵌的实录冒泡声 PCM（脚本生成）
+assets/water-bubbling.mp3  冒泡环境声源文件
+src/board/settings.*       NVS 设置与鱼缸存档
+src/board/net.*            WiFi 配网门户 / 控制台网页 / NTP / Open-Meteo（FreeRTOS 任务）
+src/board/es8311/          ES8311 驱动
+src/main.cpp               主循环：手势/按键/倾斜状态机、渲染、推屏、存档
+tools/gen_font.py          字库生成脚本
+tools/preview/ + preview.py 宿主机预览
+tools/pio.cmd              PlatformIO 包装脚本
+```
+
+## 致谢
+
+- 行为模型与字符渲染：[PanXingcheng01/cyber-aquarium](https://github.com/PanXingcheng01/cyber-aquarium)
+- 屏幕/触摸/IMU/声卡驱动：微雪 ESP32-S3-Touch-LCD-1.54 官方示例、lewisxhe/SensorLib、moononournation/GFX Library for Arduino

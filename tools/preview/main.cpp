@@ -1,0 +1,211 @@
+// 宿主机预览：把核心渲染输出成 RGB565 原始帧，由 tools/preview.py 转成 PNG/GIF。
+// 编译（在项目根目录）：
+//   g++ -O2 -std=gnu++17 -Iinclude -Isrc tools/preview/main.cpp \
+//       src/core/gfx.cpp src/core/ascii_tank.cpp src/core/pages.cpp src/core/font_gen.c \
+//       -o build/preview.exe
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "core/ascii_tank.h"
+#include "core/gfx.h"
+#include "core/pages.h"
+
+static uint16_t fb[gfx::W * gfx::H];
+
+static void dump_frame(const char *prefix, int idx) {
+    char path[512];
+    snprintf(path, sizeof(path), "%s_%03d.raw", prefix, idx);
+    FILE *f = fopen(path, "wb");
+    if (!f) {
+        fprintf(stderr, "cannot write %s\n", path);
+        exit(1);
+    }
+    fwrite(fb, sizeof(uint16_t), gfx::W * gfx::H, f);
+    fclose(f);
+}
+
+static pages::SystemInfo fake_info() {
+    pages::SystemInfo s = pages::SystemInfo();
+    s.time_ok = true;
+    s.year = 2026;
+    s.mon = 12;
+    s.day = 18;
+    s.hour = 21;
+    s.min = 36;
+    s.sec = 45;
+    s.wday = 4;  // 周四
+    s.wx_ok = true;
+    s.wx_temp = 7.4f;
+    s.wx_feels = 4.8f;
+    s.wx_humidity = 56;
+    s.wx_wind = 12.6f;
+    s.wx_code = 2;
+    s.wx_is_day = false;
+    s.wx_text = "多云";
+    s.city = "北京";
+    s.wx_age_min = 3;
+    s.bat_present = true;
+    s.bat_v = 3.92f;
+    s.bat_pct = 65;
+    s.charging = false;
+    s.net_mode = 1;  // STA
+    s.ip = "192.168.1.23";
+    s.ap_name = "CyberTank-3F2A";
+    s.rssi = -58;
+    s.sound_on = true;
+    s.volume = 20;
+    s.brightness = 85;
+    return s;
+}
+
+int main(int argc, char **argv) {
+    if (argc < 3) {
+        fprintf(stderr, "usage: %s <out_prefix> <scenario>\n", argv[0]);
+        return 1;
+    }
+    const char *prefix = argv[1];
+    const char *scenario = argv[2];
+
+    gfx::Canvas c;
+    c.px = fb;
+    c.reset_clip();
+
+    if (!strcmp(scenario, "tank")) {
+        static tank::Tank tk;
+        tk.begin(12345);
+        const float dt = 1.0f / 15.0f;
+        int dumped = 0;
+        auto maybe_dump = [&](int i) {
+            if (i == 0 || i == 24 || i == 60 || i == 75 || i == 100 || i == 150 || i == 200) {
+                tk.render(c);
+                dump_frame(prefix, dumped++);
+            }
+        };
+        for (int i = 0; i < 210; i++) {
+            if (i == 20) tk.feed_handful();
+            if (i == 70) tk.click_at_px(120, 110);
+            if (i == 110) tk.stir(1.0f);
+            if (i == 30) tk.cursor_px(110, 96, true, true);
+            if (i == 40) tk.clear_cursor();
+            tk.step(dt);
+            maybe_dump(i);
+        }
+        printf("wrote %d tank frames\n", dumped);
+        return 0;
+    }
+
+    if (!strcmp(scenario, "anim")) {
+        // 连续鱼缸动画帧，供 preview.py 合成 GIF
+        static tank::Tank tk;
+        tk.begin(12345);
+        const float dt = 1.0f / 15.0f;
+        const int total = 75;
+        for (int i = 0; i < total; i++) {
+            if (i == 10) tk.feed_handful();
+            if (i == 26) tk.cursor_px(110, 96, true, true);
+            if (i == 36) tk.clear_cursor();
+            if (i == 44) tk.click_at_px(120, 110);
+            if (i == 56) tk.stir(1.0f);
+            tk.step(dt);
+            tk.render(c);
+            dump_frame(prefix, i);
+        }
+        printf("wrote %d anim frames\n", total);
+        return 0;
+    }
+
+    if (!strcmp(scenario, "pages")) {
+        static tank::Tank tk;
+        tk.begin(777);
+        pages::SystemInfo info = fake_info();
+        // 4 页各一帧
+        for (int p = 0; p < pages::PAGE_COUNT; p++) {
+            pages::render_page(c, (pages::PageId)p, tk, info, 12.3f);
+            dump_frame(prefix, p);
+        }
+        // 天气：无网络（配网提示）
+        pages::SystemInfo off = fake_info();
+        off.time_ok = false;
+        off.wx_ok = false;
+        off.net_mode = 0;
+        pages::render_page(c, pages::PAGE_WEATHER, tk, off, 3.0f);
+        dump_frame(prefix, 4);
+        // 电量：充电中 + 外接
+        pages::SystemInfo chg = fake_info();
+        chg.charging = true;
+        chg.bat_pct = 42;
+        chg.bat_v = 3.74f;
+        pages::render_page(c, pages::PAGE_BATTERY, tk, chg, 5.0f);
+        dump_frame(prefix, 5);
+        // 过渡中
+        pages::render_page(c, pages::PAGE_TANK, tk, info, 1.0f);
+        pages::render_page_wipe(c, pages::PAGE_TANK, pages::PAGE_WEATHER, 96, tk, info, 1.0f);
+        dump_frame(prefix, 6);
+        // toast
+        pages::render_page(c, pages::PAGE_TANK, tk, info, 1.0f);
+        pages::render_toast(c, "画面翻转 · 上下", 125);
+        dump_frame(prefix, 7);
+        // 时间：未同步
+        pages::SystemInfo nt = fake_info();
+        nt.time_ok = false;
+        nt.net_mode = 1;
+        pages::render_page(c, pages::PAGE_CLOCK, tk, nt, 1.0f);
+        dump_frame(prefix, 8);
+        // 低电量告警
+        pages::SystemInfo lo = fake_info();
+        lo.bat_pct = 12;
+        lo.bat_v = 3.42f;
+        pages::render_page(c, pages::PAGE_BATTERY, tk, lo, 1.0f);
+        dump_frame(prefix, 9);
+        // 雨雪图标
+        pages::SystemInfo rn = fake_info();
+        rn.wx_code = 63;
+        rn.wx_text = "中雨";
+        rn.wx_temp = -2.4f;
+        rn.wx_feels = -6.1f;
+        rn.wx_wind = 23.4f;
+        rn.city = "哈尔滨";
+        pages::render_page(c, pages::PAGE_WEATHER, tk, rn, 1.0f);
+        dump_frame(prefix, 10);
+        printf("wrote 11 page frames\n");
+        return 0;
+    }
+
+    if (!strcmp(scenario, "wipe")) {
+        static tank::Tank tk;
+        tk.begin(4242);
+        pages::SystemInfo info = fake_info();
+        const float dt = 1.0f / 15.0f;
+        for (int i = 0; i < 60; i++) tk.step(dt);
+        int dumped = 0;
+        for (int k = 0; k <= 8; k++) {
+            int split = (k == 8) ? 240 : k * 30;
+            pages::render_page(c, pages::PAGE_TANK, tk, info, 12.3f);
+            pages::render_page_wipe(c, pages::PAGE_TANK, pages::PAGE_WEATHER, split, tk, info, 12.3f);
+            dump_frame(prefix, dumped++);
+        }
+        printf("wrote %d wipe frames\n", dumped);
+        return 0;
+    }
+
+    if (!strcmp(scenario, "fish")) {
+        // 各类鱼 / 配色 / 螃蟹近景：多存几帧
+        static tank::Tank tk;
+        tk.begin(999);
+        tk.add_fish(tank::SP_SHY, 72);
+        tk.add_fish(tank::SP_STILL, 30);
+        tk.add_fish(tank::SP_CALM, 8);
+        tk.add_fish(tank::SP_CALM, 0.005f);
+        tk.add_fish(tank::SP_CLOWN, 60);
+        const float dt = 1.0f / 15.0f;
+        for (int i = 0; i < 30; i++) tk.step(dt);
+        tk.render(c);
+        dump_frame(prefix, 0);
+        printf("wrote fish frame\n");
+        return 0;
+    }
+
+    fprintf(stderr, "unknown scenario\n");
+    return 1;
+}

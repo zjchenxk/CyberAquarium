@@ -1,0 +1,431 @@
+// 信息页渲染：与鱼缸页共用同一套深色全息边框风格。
+#include "core/pages.h"
+
+#include <math.h>
+#include <stdio.h>
+#include <string.h>
+
+#include "core/font_gen.h"
+
+namespace pages {
+
+namespace {
+
+using gfx::H;
+using gfx::W;
+
+// 调色板（与鱼缸页一致）
+constexpr uint32_t C_OUTER = 0x02080b, C_BG_TOP = 0x061a20, C_BG_BOT = 0x031116;
+constexpr uint32_t C_SCAN = 0x0c2c33;
+constexpr uint32_t C_FRAME = 0x2dbea8, C_FRAME_HI = 0x63f7e8;
+constexpr uint32_t C_BRIGHT = 0xc9fbf6, C_MAIN = 0x9ffcff, C_DIM = 0x5ea9ab;
+constexpr uint32_t C_ACCENT = 0xffe28a, C_PINK = 0xff8ada, C_WARN = 0xffc457;
+constexpr uint32_t C_ALARM = 0xff6b6b, C_GREEN = 0x8affd0, C_GOLD = 0xffd86b;
+
+uint16_t C(uint32_t hex) { return gfx::rgb(hex); }
+
+// 柔和辉光色（主色的暗一档）
+constexpr uint32_t G_CYAN = 0x26838a, G_WARM = 0x6b4a18, G_GREEN = 0x1f6b52, G_ALARM = 0x6b2424;
+
+// 电量页底部的音量滑块
+constexpr int kVolX0 = 118, kVolX1 = 216, kVolY = 216, kVolBH = 8;
+constexpr int kVolHitTop = 204;
+
+void draw_chrome(gfx::Canvas &c) {
+    gfx::fill(c, C(C_OUTER));
+    gfx::vgradient(c, 0, 0, W, H, C(C_BG_TOP), 255, C(C_BG_BOT), 255);
+    gfx::vgradient(c, 0, 0, W, 60, C(0x0e3540), 110, C(C_BG_BOT), 0);
+    for (int y = 2; y < H; y += 4) gfx::hline(c, 0, W - 1, y, C(C_SCAN), 70);
+}
+
+void draw_title(gfx::Canvas &c, const char *zh, const char *en) {
+    gfx::text_glow(c, FONT_UI_L, 22, 20, zh, C(C_BRIGHT), C(G_CYAN), 1, 1, false);
+    gfx::text_right(c, FONT_TITLE, 218, 20, en, C(C_DIM), 255, 2);
+    gfx::hline(c, 22, 217, 51, C(C_FRAME), 120);
+    gfx::fill_rect(c, 21, 49, 2, 4, C(C_FRAME_HI));
+    gfx::fill_rect(c, 217, 49, 2, 4, C(C_FRAME_HI));
+}
+
+void draw_ticks(gfx::Canvas &c, int page) {
+    const int n = PAGE_COUNT, tw = 14, gap = 5;
+    const int total = n * tw + (n - 1) * gap;
+    int x = (W - total) / 2;
+    for (int i = 0; i < n; i++, x += tw + gap) {
+        if (i == page) {
+            gfx::blend_rect(c, x - 1, 11, tw + 2, 6, C(C_FRAME_HI), 44);
+            gfx::fill_rect(c, x, 12, tw, 3, C(C_FRAME_HI));
+        } else {
+            gfx::fill_rect(c, x, 13, tw, 2, C(0x1c565a));
+        }
+    }
+}
+
+// 9x12 网格字形按整数倍放大
+void art_glyph(gfx::Canvas &c, int x, int y, uint8_t code, int sx, int sy, uint16_t color,
+               uint8_t alpha, bool add) {
+    const uint16_t *rows = GRID_FONT[code];
+    for (int r = 0; r < 12; r++) {
+        const uint16_t m = rows[r];
+        if (!m) continue;
+        for (int col = 0; col < 9; col++) {
+            if (!(m & (1u << col))) continue;
+            const int px = x + col * sx, py = y + r * sy;
+            for (int yy = 0; yy < sy; yy++) {
+                for (int xx = 0; xx < sx; xx++) {
+                    if (add) {
+                        gfx::add_px(c, px + xx, py + yy, color, alpha);
+                    } else {
+                        gfx::blend_px(c, px + xx, py + yy, color, alpha);
+                    }
+                }
+            }
+        }
+    }
+}
+
+// 8 列 ASCII 图标，2 倍放大（单字宽约 12px，步进 13px；行步进 20px）
+constexpr int ART_SX = 2, ART_SY = 2, STEP_X = 13, STEP_Y = 20;
+
+void draw_art(gfx::Canvas &c, const char *const *rows, int n, int x, int y, uint16_t color) {
+    for (int r = 0; r < n; r++) {
+        const char *row = rows[r];
+        for (int col = 0; row[col]; col++) {
+            const uint8_t code = (uint8_t)row[col];
+            if (code <= 0x20) continue;
+            const int gx = x + col * STEP_X, gy = y + r * STEP_Y;
+            art_glyph(c, gx - 1, gy, code, ART_SX, ART_SY, color, 26, true);
+            art_glyph(c, gx + 1, gy, code, ART_SX, ART_SY, color, 26, true);
+            art_glyph(c, gx, gy - 1, code, ART_SX, ART_SY, color, 26, true);
+            art_glyph(c, gx, gy + 1, code, ART_SX, ART_SY, color, 26, true);
+            art_glyph(c, gx, gy, code, ART_SX, ART_SY, color, 255, false);
+        }
+    }
+}
+
+const char *const ART_SUN[4] = {
+    " \\ | /  ",
+    "  .--.  ",
+    "  (  )  ",
+    "  `--'  ",
+};
+const char *const ART_MOON[4] = {
+    "   .--. ",
+    "  /    \\",
+    "  \\    /",
+    "   `--' ",
+};
+const char *const ART_CLOUD[3] = {
+    " .----. ",
+    "(      )",
+    " `----' ",
+};
+const char *const ART_PARTLY[4] = {
+    " \\  |  /",
+    "  .--.  ",
+    " ( () ) ",
+    "  `--'  ",
+};
+const char *const ART_FOG[4] = {
+    " .----. ",
+    "(      )",
+    " `----' ",
+    "  ------",
+};
+const char *const ART_RAIN[4] = {
+    " .----. ",
+    "(      )",
+    " `----' ",
+    "  ' ' ' ",
+};
+const char *const ART_SNOW[4] = {
+    " .----. ",
+    "(      )",
+    " `----' ",
+    "  * * * ",
+};
+const char *const ART_THUNDER[4] = {
+    " .----. ",
+    "(      )",
+    " `----' ",
+    "   /_\\  ",
+};
+
+struct Art {
+    const char *const *rows;
+    int n;
+    uint16_t color;
+};
+
+Art pick_art(int code, bool is_day) {
+    if (code == 0) {
+        return is_day ? Art{ART_SUN, 4, C(C_GOLD)} : Art{ART_MOON, 4, C(0xcfe8ff)};
+    }
+    if (code == 1 || code == 2) return Art{ART_PARTLY, 4, C(C_GOLD)};
+    if (code == 3) return Art{ART_CLOUD, 3, C(0xcfe9ee)};
+    if (code == 45 || code == 48) return Art{ART_FOG, 4, C(0xa9c4c8)};
+    if ((code >= 51 && code <= 67) || (code >= 80 && code <= 82)) {
+        return Art{ART_RAIN, 4, C(0x7fd8ff)};
+    }
+    if ((code >= 71 && code <= 77) || code == 85 || code == 86) {
+        return Art{ART_SNOW, 4, C(0xeaf7ff)};
+    }
+    if (code >= 95) return Art{ART_THUNDER, 4, C(C_ACCENT)};
+    return Art{ART_CLOUD, 3, C(0xcfe9ee)};
+}
+
+void render_weather(gfx::Canvas &c, const SystemInfo &info, float t) {
+    (void)t;
+    draw_chrome(c);
+    draw_title(c, "天气", "WEATHER");
+    draw_ticks(c, PAGE_WEATHER);
+
+    if (!info.wx_ok) {
+        gfx::text_glow(c, FONT_UI_L, W / 2, 74, "未联网", C(C_WARN), C(G_WARM), 2, 1, true);
+        if (info.net_mode == 0) {
+            gfx::text_centered(c, FONT_UI, W / 2, 114, "请用手机连接热点", C(C_DIM), 255, 1);
+            if (info.ap_name && info.ap_name[0]) {
+                gfx::text_glow(c, FONT_TITLE, W / 2, 138, info.ap_name, C(C_MAIN), C(G_CYAN), 1,
+                               1, true);
+            }
+            gfx::text_centered(c, FONT_UI_L, W / 2, 170, "密码 12345678", C(C_BRIGHT), 255, 1);
+            gfx::text_centered(c, FONT_UI, W / 2, 204, "打开网页配置 WiFi 与城市", C(C_DIM), 255);
+        } else {
+            gfx::text_centered(c, FONT_UI, W / 2, 118, "正在连接网络…", C(C_DIM), 255, 1);
+            gfx::text_centered(c, FONT_UI, W / 2, 144, "连接成功后自动获取天气", C(C_DIM), 255);
+        }
+        return;
+    }
+
+    const Art art = pick_art(info.wx_code, info.wx_is_day);
+    draw_art(c, art.rows, art.n, 20, 66, art.color);
+
+    char buf[72];
+    snprintf(buf, sizeof(buf), "%d°", (int)lroundf(info.wx_temp));
+    const int tw = gfx::text_width(FONT_BIG, buf, 0);
+    gfx::text_glow(c, FONT_BIG, 222 - tw, 60, buf, C(C_MAIN), C(G_CYAN), 0, 2, false);
+
+    gfx::text_right(c, FONT_UI_L, 222, 122, info.wx_text ? info.wx_text : "", C(C_BRIGHT), 255, 1);
+
+    snprintf(buf, sizeof(buf), "体感 %d°", (int)lroundf(info.wx_feels));
+    gfx::text_right(c, FONT_UI, 222, 154, buf, C(C_DIM), 255, 0);
+
+    gfx::hline(c, 22, 217, 177, C(C_FRAME), 100);
+    snprintf(buf, sizeof(buf), "湿度 %d%%   风速 %.0fkm/h", info.wx_humidity,
+             (double)info.wx_wind);
+    gfx::text_centered(c, FONT_UI, W / 2, 184, buf, C(C_BRIGHT), 255, 0);
+
+    const char *city = info.city ? info.city : "";
+    if (info.time_ok) {
+        snprintf(buf, sizeof(buf), "%s · %02d:%02d 更新", city, info.hour, info.min);
+    } else {
+        snprintf(buf, sizeof(buf), "%s · %d 分钟前更新", city, info.wx_age_min);
+    }
+    gfx::text_centered(c, FONT_UI, W / 2, 206, buf, C(C_DIM), 255);
+}
+
+void render_clock(gfx::Canvas &c, const SystemInfo &info, float t) {
+    (void)t;
+    draw_chrome(c);
+    draw_title(c, "时间", "CLOCK");
+    draw_ticks(c, PAGE_CLOCK);
+
+    char buf[40];
+    if (info.time_ok) {
+        snprintf(buf, sizeof(buf), "%02d:%02d", info.hour, info.min);
+        gfx::text_glow(c, FONT_BIG, W / 2, 62, buf, C(C_MAIN), C(G_CYAN), 0, 2, true);
+    } else {
+        gfx::text_centered(c, FONT_BIG, W / 2, 62, "--:--", C(0x2f6c6e), 255, 0);
+    }
+
+    // 秒进度条
+    const int bx = 50, bw = 140, by = 132;
+    gfx::fill_rect(c, bx, by, bw, 4, C(0x0e3438));
+    for (int i = 1; i < 4; i++) gfx::fill_rect(c, bx + i * bw / 4, by - 2, 1, 8, C(0x1c565a));
+    if (info.time_ok) {
+        const int fw = info.sec * bw / 60;
+        if (fw > 0) {
+            gfx::fill_rect(c, bx, by, fw, 4, C(C_FRAME_HI));
+            gfx::blend_rect(c, bx + fw - 3, by - 1, 3, 6, C(C_FRAME_HI), 150);
+        }
+    }
+
+    if (info.time_ok) {
+        snprintf(buf, sizeof(buf), "%d年%d月%d日", info.year, info.mon, info.day);
+        gfx::text_centered(c, FONT_UI_L, W / 2, 148, buf, C(C_BRIGHT), 255, 0);
+        static const char *const WD[7] = {"日", "一", "二", "三", "四", "五", "六"};
+        snprintf(buf, sizeof(buf), "星期%s", WD[((info.wday % 7) + 7) % 7]);
+        gfx::text_glow(c, FONT_UI_L, W / 2, 178, buf, C(C_ACCENT), C(G_WARM), 2, 1, true);
+        gfx::text_centered(c, FONT_UI, W / 2, 208, "网络时间已同步", C(C_DIM), 255);
+    } else {
+        gfx::text_glow(c, FONT_UI_L, W / 2, 156, "等待网络对时", C(C_WARN), C(G_WARM), 1, 1, true);
+        gfx::text_centered(c, FONT_UI, W / 2, 196,
+                           info.net_mode == 1 ? "正在同步网络时间…" : "未联网 · 请先配网",
+                           C(C_DIM), 255);
+    }
+}
+
+void render_battery(gfx::Canvas &c, const SystemInfo &info, float t) {
+    draw_chrome(c);
+    draw_title(c, "电量", "POWER");
+    draw_ticks(c, PAGE_BATTERY);
+
+    const int pct = info.bat_pct < 0 ? 0 : info.bat_pct > 100 ? 100 : info.bat_pct;
+    uint16_t col = C(C_MAIN);
+    uint16_t glow = C(G_CYAN);
+    if (!info.bat_present) {
+        col = C(C_DIM);
+        glow = C(0x243c3e);
+    } else if (info.charging) {
+        col = C(C_GREEN);
+        glow = C(G_GREEN);
+    } else if (pct <= 15) {
+        col = C(C_ALARM);
+        glow = C(G_ALARM);
+    } else if (pct <= 35) {
+        col = C(C_WARN);
+        glow = C(G_WARM);
+    }
+
+    char buf[48];
+    snprintf(buf, sizeof(buf), "%d%%", pct);
+    gfx::text_glow(c, FONT_BIG, W / 2, 53, buf, col, glow, 0, 2, true);
+
+    // 电池图标
+    const int bx = 54, by = 114, bw = 112, bh = 26;
+    gfx::round_rect_stroke(c, bx, by, bw, bh, 5, C(C_BRIGHT), 210);
+    gfx::fill_rect(c, bx + bw + 2, by + 8, 5, bh - 16, C(C_BRIGHT));
+    const int segs = 10, segW = 8, segGap = 2, sx = bx + 7, sy = by + 5, sh = bh - 10;
+    const int filled = (pct * segs + 99) / 100;
+    for (int i = 0; i < segs; i++) {
+        const int x = sx + i * (segW + segGap);
+        if (i < filled) {
+            gfx::fill_rect(c, x, sy, segW, sh, col);
+            if (info.charging) {
+                // 充电时一道高光来回扫
+                const int hi = ((int)(t * 7.0f)) % (segs * 2);
+                const int hpos = hi < segs ? hi : segs * 2 - 1 - hi;
+                if (i == hpos) gfx::blend_rect(c, x, sy, segW, sh, C(0xffffff), 130);
+            }
+        } else {
+            gfx::fill_rect(c, x, sy, segW, sh, C(0x0f3438));
+        }
+    }
+
+    const char *st = info.charging ? "充电中" : info.bat_present ? "电池供电" : "外接电源";
+    const uint16_t stc = info.charging ? C(C_GREEN) : info.bat_present ? C(C_BRIGHT) : C(C_WARN);
+    gfx::text_glow(c, FONT_UI_L, W / 2, 144, st, stc, glow, 2, 1, true);
+
+    if (info.bat_present) {
+        snprintf(buf, sizeof(buf), "电池电压 %.2fV", (double)info.bat_v);
+    } else {
+        snprintf(buf, sizeof(buf), "未检测到电池");
+    }
+    gfx::text_centered(c, FONT_UI, W / 2, 172, buf, C(C_DIM), 255);
+
+    if (info.net_mode == 1) {
+        snprintf(buf, sizeof(buf), "信号强度 %ddBm", info.rssi);
+    } else if (info.net_mode == 0) {
+        snprintf(buf, sizeof(buf), "配网模式 · %s", info.ap_name ? info.ap_name : "");
+    } else {
+        snprintf(buf, sizeof(buf), "网络已关闭");
+    }
+    gfx::text_centered(c, FONT_UI, W / 2, 190, buf, C(C_DIM), 255);
+
+    // 音量滑块（点/拖动或 PLUS/MINUS 键调节）
+    const int vol = info.volume < 0 ? 0 : info.volume > 100 ? 100 : info.volume;
+    snprintf(buf, sizeof(buf), "音量 %d%%", vol);
+    gfx::text_draw(c, FONT_UI, 20, 213, buf, C(C_DIM), 255);
+    gfx::fill_rect(c, kVolX0, kVolY, kVolX1 - kVolX0, kVolBH, C(0x0e3438));
+    const int fw = (kVolX1 - kVolX0) * vol / 100;
+    if (fw > 0) gfx::fill_rect(c, kVolX0, kVolY, fw, kVolBH, C(C_FRAME_HI));
+    int kx = kVolX0 + fw - 2;
+    if (kx < kVolX0) kx = kVolX0;
+    gfx::fill_rect(c, kx, kVolY - 4, 4, kVolBH + 8, C(C_BRIGHT));
+}
+
+}  // namespace
+
+const char *page_key(int page) {
+    switch (page) {
+        case PAGE_TANK: return "tank";
+        case PAGE_WEATHER: return "weather";
+        case PAGE_CLOCK: return "clock";
+        case PAGE_BATTERY: return "battery";
+        default: return "tank";
+    }
+}
+
+const char *page_title(int page) {
+    switch (page) {
+        case PAGE_TANK: return "鱼缸";
+        case PAGE_WEATHER: return "天气";
+        case PAGE_CLOCK: return "时间";
+        case PAGE_BATTERY: return "电量";
+        default: return "";
+    }
+}
+
+bool battery_volume_hit(int x, int y) {
+    (void)x;
+    return y >= kVolHitTop && y < H;
+}
+
+uint8_t battery_volume_from_px(int x) {
+    int v = (x - kVolX0) * 100 / (kVolX1 - kVolX0);
+    if (v < 0) v = 0;
+    if (v > 100) v = 100;
+    return (uint8_t)v;
+}
+
+void render_page(gfx::Canvas &c, PageId page, tank::Tank &tk, const SystemInfo &info, float t) {
+    switch (page) {
+        case PAGE_TANK: tk.render(c); break;
+        case PAGE_WEATHER: render_weather(c, info, t); break;
+        case PAGE_CLOCK: render_clock(c, info, t); break;
+        case PAGE_BATTERY: render_battery(c, info, t); break;
+        default: break;
+    }
+}
+
+void render_page_wipe(gfx::Canvas &c, PageId from, PageId to, int split, tank::Tank &tk,
+                      const SystemInfo &info, float t) {
+    c.reset_clip();
+    if (split <= 0) {
+        render_page(c, from, tk, info, t);
+        return;
+    }
+    if (split >= W) {
+        render_page(c, to, tk, info, t);
+        return;
+    }
+    c.set_clip(0, 0, split, H);
+    render_page(c, from, tk, info, t);
+    c.set_clip(split, 0, W, H);
+    render_page(c, to, tk, info, t);
+    c.reset_clip();
+
+    // 分界光带
+    for (int d = 0; d < 10; d++) {
+        const uint8_t a = (uint8_t)(72 - d * 6);
+        gfx::vline(c, split - 1 - d, 0, H - 1, C(0x2ee6d6), a);
+        gfx::vline(c, split + d, 0, H - 1, C(0x2ee6d6), a);
+    }
+    gfx::vline(c, split - 1, 0, H - 1, C(0x9ffff9), 255);
+    gfx::vline(c, split, 0, H - 1, C(0x63f7e8), 190);
+}
+
+void render_toast(gfx::Canvas &c, const char *text, int alpha) {
+    if (!text || alpha <= 0) return;
+    if (alpha > 255) alpha = 255;
+    const uint8_t a = (uint8_t)alpha;
+    const BmpFont &f = gfx::text_width(FONT_UI_L, text, 1) + 44 <= W - 8 ? FONT_UI_L : FONT_UI;
+    const int tw = gfx::text_width(f, text, 1);
+    const int w = tw + 44;
+    const int x = (W - w) / 2, y = 92, h = 48;
+    gfx::blend_rect(c, x, y, w, h, C(0x04161b), (uint8_t)(a * 220 / 255));
+    gfx::blend_rect(c, x, y, w, 2, C(C_FRAME_HI), (uint8_t)(a * 48 / 255));
+    gfx::round_rect_stroke(c, x, y, w, h, 14, C(C_FRAME_HI), (uint8_t)(a * 170 / 255));
+    gfx::text_centered(c, f, W / 2, y + (h - f.line_h) / 2, text, C(C_BRIGHT), a, 1);
+}
+
+}  // namespace pages
