@@ -18,6 +18,7 @@
 
 #include "config.h"
 #include "core/ascii_tank.h"
+#include "core/console_icons.h"
 
 namespace {
 
@@ -286,6 +287,7 @@ header{position:sticky;top:0;z-index:30;display:flex;align-items:center;justify-
 .card h3 small{font-weight:400;color:var(--dim);letter-spacing:0;font-size:12px}
 .hint{color:var(--dim);font-size:12px;line-height:1.6}
 .hint b{white-space:nowrap;color:#b8f3ee}
+#ovCrab img{height:22px;width:auto;vertical-align:-6px;display:inline-block}
 .row{display:flex;align-items:center;gap:10px}
 .between{justify-content:space-between}
 .grow{flex:1;min-width:0}
@@ -319,6 +321,9 @@ button{font:inherit;color:inherit;cursor:pointer;border:0;background:none;paddin
 .sp:active{transform:scale(.96)}
 .sp.sel{border-color:var(--acc);background:rgba(17,74,76,.72);box-shadow:0 0 0 1px rgba(60,240,220,.35),0 0 16px rgba(60,240,220,.18)}
 .sp .g{font-family:var(--mono);font-size:13px;font-weight:700;letter-spacing:-.3px;white-space:nowrap;min-height:18px;display:flex;align-items:center}
+.sp .g.cart,.invitem .g.cart{font-weight:400;letter-spacing:0;line-height:0}
+.sp .g.cart{width:86px;height:54px;justify-content:center}
+.sp .g.cart img,.invitem .g.cart img{max-width:100%;max-height:100%;width:auto;height:auto;object-fit:contain;display:block;pointer-events:none;filter:drop-shadow(0 2px 5px rgba(0,0,0,.35))}
 .sp .n{font-size:12px;color:#c8f5f0}
 .sp .cnt{position:absolute;top:4px;right:5px;font-size:10px;padding:1px 5px;border-radius:99px;background:rgba(60,240,220,.16);color:var(--acc)}
 .sp .cnt.zero{display:none}
@@ -329,6 +334,7 @@ button{font:inherit;color:inherit;cursor:pointer;border:0;background:none;paddin
 .invitem{padding:10px 0;border-top:1px dashed rgba(90,190,180,.16)}
 .invitem:first-child{border-top:0;padding-top:0}
 .invitem .g{font-family:var(--mono);font-size:13px;font-weight:700;width:64px;flex:none;letter-spacing:-.3px;white-space:nowrap}
+.invitem .g.cart{width:64px;height:46px;display:flex;align-items:center;justify-content:center;border-radius:11px;background:rgba(5,30,37,.55);border:1px solid rgba(60,220,200,.12);padding:2px}
 .invitem .info{flex:1;min-width:0}
 .invitem .nm{font-size:13px;display:flex;justify-content:space-between;gap:6px;align-items:baseline}
 .invitem .nm em{font-style:normal;color:var(--dim);font-size:11px;flex:none}
@@ -384,7 +390,7 @@ nav button.on{color:var(--acc);background:rgba(40,190,175,.12)}
 <div class="row between" style="margin-bottom:8px"><span class="hint">平均饱食度</span><b id="tkSat" style="font-size:14px">--%</b></div>
 <div class="bar" id="tkSatBar"><i style="width:0%"></i></div>
 <div class="row between" style="margin-top:8px"><span class="hint" id="tkTip">—</span><span class="hint">最低 <b id="tkLow">--%</b></span></div>
-<div class="row between" style="margin-top:6px"><span class="hint">常驻居民</span><span class="hint"><b style="color:#ff9a5c;font-family:var(--mono)">(_^_)</b> 螃蟹 ×1</span></div>
+<div class="row between" style="margin-top:6px"><span class="hint">常驻居民</span><span class="hint"><b id="ovCrab" style="color:#ff9a5c;font-family:var(--mono)">(_^_)</b> 螃蟹 ×1</span></div>
 </div>
 <div class="card">
 <h3>喂食与互动</h3>
@@ -449,7 +455,7 @@ nav button.on{color:var(--acc);background:rgba(40,190,175,.12)}
 <button class="btn" data-st="0">ASCII<br>字符画</button>
 <button class="btn" data-st="1">卡通<br>精灵</button>
 </div>
-<div class="hint" style="margin-top:8px">ASCII 字符画是经典细线风格；卡通精灵为彩色插画风格（摇头摆尾、水母脉动、螃蟹爬行）。切换立即生效并自动保存。</div>
+<div class="hint" style="margin-top:8px">ASCII 字符画是经典细线风格；卡通精灵为彩色插画风格（摇头摆尾、水母脉动、螃蟹爬行）。切换立即生效、自动保存，手机控制台「鱼缸」页的品种与图标同步切换：ASCII 显示 17 种字符鱼，卡通精灵直接显示 `assets/cartoon` 素材原图（小丑鱼、斑马鱼、天使鱼等 11 种卡通鱼）。</div>
 </div>
 <div class="card">
 <h3>屏幕页面 <small>当前：<b id="pgNow">—</b></small></h3>
@@ -575,20 +581,44 @@ const SP=[
 {k:'butterfly',n:'蝴蝶鱼',g:'><}o}>',c:'#ff80b5'},
 {k:'seahorse',n:'小海马',g:'~@>',c:'#ffb86b'}
 ];
-const RAND=SP.length,PAGE=['鱼缸','天气','时间','电量'],TR=['正常直看','左右镜像','上下翻转','旋转180°'];
+// 卡通精灵品种：名称与 assets/cartoon/*.png 一致；img 为 /icon?i= 图标下标；mem 为映射到的字符画品种下标，rep 为投放时使用的默认品种
+const CS=[
+{n:'小丑鱼',c:'#ff8a3c',rep:5,mem:[5]},
+{n:'斑马鱼',c:'#4fd1ff',rep:0,mem:[0]},
+{n:'天使鱼',c:'#ffb347',rep:3,mem:[3]},
+{n:'神仙鱼',c:'#ffd166',rep:13,mem:[8,13]},
+{n:'紫灯鱼',c:'#b06cff',rep:4,mem:[4,9,10]},
+{n:'蓝灯鱼',c:'#2aa8ff',rep:1,mem:[1,11,14]},
+{n:'蝴蝶鱼',c:'#ff80b5',rep:15,mem:[15]},
+{n:'金鱼',c:'#ffb86b',rep:2,mem:[2,6]},
+{n:'魔鬼鱼',c:'#18c9b8',rep:7,mem:[7]},
+{n:'水母',c:'#7df9ff',rep:12,mem:[12]},
+{n:'海马',c:'#ffc46b',rep:16,mem:[16]}
+];
+const CRAB={n:'螃蟹',ic:'(_^_)',c:'#ff8a4a',img:11};
+const RAND=-1,PAGE=['鱼缸','天气','时间','电量'],TR=['正常直看','左右镜像','上下翻转','旋转180°'];
 const RR=['未知','上电启动','外部复位','软件重启','程序崩溃','中断看门狗','任务看门狗','看门狗','深睡唤醒','欠压复位','SDIO'];
-let S={},selSp=0,qty=1,hold={},ovActive=false,ssidInit=false,cityInit=false,scanning=false,ovTimer=null;
+let S={},selSp=0,qty=1,hold={},ovActive=false,ssidInit=false,cityInit=false,scanning=false,ovTimer=null,spMode=null;
+function catList(cart){
+return cart?CS.map((s,i)=>({n:s.n,img:i,c:s.c,rep:s.rep,mem:s.mem})):SP.map((s,i)=>({n:s.n,ic:s.g,c:s.c,rep:i,mem:[i]}));
+}
+function paintGlyph(el,s,cart){
+el.className='g'+(cart?' cart':'');
+el.style.color=s.c;el.textContent='';
+if(cart){const im=document.createElement('img');im.src='/icon?i='+s.img;im.alt=s.n;im.draggable=false;el.appendChild(im);}
+else el.textContent=s.ic;
+}
 function snack(msg,cls){const t=$('snack');t.textContent=msg;t.className='on'+(cls==='bad'?' bad':'');clearTimeout(t._h);t._h=setTimeout(()=>{t.className=''},1800);}
 function sigQ(r){return r>=-55?4:r>=-67?3:r>=-78?2:1;}
 function satCls(v){return v<25?'bad':v<50?'warn':'';}
 function fmtUp(s){s=Math.floor(s||0);const d=Math.floor(s/86400);s%=86400;const h=Math.floor(s/3600),m=Math.floor(s/60)%60,x=s%60;const p=n=>String(n).padStart(2,'0');return (d?d+'天 ':'')+p(h)+':'+p(m)+':'+p(x);}
 function setSlider(el,v,isHold){if(v==null)return;if(!isHold)el.value=v;const mn=+el.min,mx=+el.max;el.style.setProperty('--p',((el.value-mn)/(mx-mn)*100)+'%');}
-function buildSp(){
-const box=$('spgrid');
-SP.forEach((s,i)=>{
+function buildSp(list,cart){
+const box=$('spgrid');box.innerHTML='';
+list.forEach((s,i)=>{
 const b=document.createElement('button');b.className='sp';b.type='button';b.dataset.i=i;
 const c=document.createElement('span');c.className='cnt zero';c.id='spc'+i;
-const g=document.createElement('span');g.className='g';g.textContent=s.g;g.style.color=s.c;
+const g=document.createElement('span');g.id='spg'+i;paintGlyph(g,s,cart);
 const n=document.createElement('span');n.className='n';n.textContent=s.n;
 b.appendChild(c);b.appendChild(g);b.appendChild(n);
 b.onclick=()=>{selSp=i;render();};
@@ -622,17 +652,26 @@ if(!r.ok)throw new Error('http');
 S=await r.json();render();
 }catch(e){$('hdot').className='dot';$('hst').textContent='离线 / 重连中…';}
 }
+async function releaseGroup(s,all){
+const mem=s.mem.filter(m=>(S.counts&&S.counts[m]||0)>0);
+if(!mem.length)return;
+if(!all){await api('fishrelease',{v:mem[0],n:1},'已放生 1 条 · '+s.n);return;}
+for(let k=0;k<mem.length;k++){
+const c=(S.counts&&S.counts[mem[k]])||0;if(!c)continue;
+await api('fishrelease',{v:mem[k],n:c},k===mem.length-1?('已放生 · '+s.n):null);
+}
+}
 function renderInv(){
 const box=$('inv');box.innerHTML='';
-const counts=S.counts||[],fl=S.flist||[];
+const counts=S.counts||[],fl=S.flist||[],cart=(S.stl|0)===1,list=catList(cart);
 let any=false;
-SP.forEach((s,i)=>{
-const c=counts[i]||0;if(!c)return;any=true;
-const sats=fl.filter(f=>f[0]===i).map(f=>f[1]);
+list.forEach((s)=>{
+let c=0;s.mem.forEach(m=>c+=counts[m]||0);if(!c)return;any=true;
+const sats=fl.filter(f=>s.mem.indexOf(f[0])>=0).map(f=>f[1]);
 const avg=sats.length?Math.round(sats.reduce((a,b)=>a+b,0)/sats.length):0;
 const item=document.createElement('div');item.className='invitem';
 const row=document.createElement('div');row.className='row';
-const g=document.createElement('span');g.className='g';g.style.color=s.c;g.textContent=s.g;
+const g=document.createElement('span');paintGlyph(g,s,cart);
 const info=document.createElement('div');info.className='info';
 const nm=document.createElement('div');nm.className='nm';
 const nl=document.createElement('span');nl.textContent=s.n+' ×'+c;
@@ -644,16 +683,16 @@ info.appendChild(nm);info.appendChild(bar);
 row.appendChild(g);row.appendChild(info);item.appendChild(row);
 const act=document.createElement('div');act.className='grp';act.style.marginTop='7px';
 const b1=document.createElement('button');b1.className='btn sm';b1.textContent='放生 1 条';
-b1.onclick=()=>api('fishrelease',{v:i,n:1},'已放生 1 条 · '+s.n);
+b1.onclick=()=>releaseGroup(s,false);
 const b2=document.createElement('button');b2.className='btn sm danger';b2.textContent='放生全部';
-b2.onclick=()=>{if(confirm('放生全部 '+c+' 条「'+s.n+'」？'))api('fishrelease',{v:i,n:c},'已放生 · '+s.n);};
+b2.onclick=()=>{if(confirm('放生全部 '+c+' 条「'+s.n+'」？'))releaseGroup(s,true);};
 act.appendChild(b1);act.appendChild(b2);item.appendChild(act);
 box.appendChild(item);
 });
 if(!any){const d=document.createElement('div');d.className='hint';d.textContent='鱼缸里还没有鱼';box.appendChild(d);}
 const crab=document.createElement('div');crab.className='invitem';
 const crow=document.createElement('div');crow.className='row';
-const cg=document.createElement('span');cg.className='g';cg.style.color='#ff8a4a';cg.textContent='(_^_)';
+const cg=document.createElement('span');paintGlyph(cg,CRAB,cart);
 const cinfo=document.createElement('div');cinfo.className='info';
 const cnm=document.createElement('div');cnm.className='nm';
 const cnl=document.createElement('span');cnl.textContent='螃蟹 ×1';
@@ -666,7 +705,7 @@ $('invHint').textContent=(S.fish>=7)?'鱼缸较挤，建议放生几条':'至少
 }
 function render(){
 if(!S||S.conn===undefined)return;
-const fish=S.fish||0,maxF=S.maxfish||8,sat=S.sat||0,low=(S.satlow==null?100:S.satlow);
+const fish=S.fish||0,maxF=S.maxfish||8,sat=S.sat||0,low=(S.satlow==null?100:S.satlow),cart=(S.stl|0)===1;
 $('hdot').className='dot'+(S.conn?' on':'');
 $('hst').textContent=S.conn?('在线 · '+(S.ip||'')):(S.mode===1?'网络未连接':'未连接');
 // 鱼缸
@@ -677,15 +716,23 @@ $('tkLow').textContent=low+'%';
 const hungry=(S.flist||[]).filter(f=>f[1]<40).length;
 let tip='状态良好';if(fish>=maxF)tip='鱼缸已满，可先放生一些';else if(hungry>0)tip=hungry+' 条鱼饿了，快投喂吧';else if(sat<50)tip='鱼儿有点饿，快投喂吧';else if(fish>5)tip='鱼群热闹，注意别太挤';
 $('tkTip').textContent=tip;
-const counts=S.counts||[];
-SP.forEach((s,i)=>{const el=$('spc'+i);const c=counts[i]||0;el.textContent=c;el.className='cnt'+(c?'':' zero');});
+const counts=S.counts||[],list=catList(cart);
+if(spMode!==cart){spMode=cart;selSp=0;buildSp(list,cart);}
+const oc=$('ovCrab');oc.textContent='';
+if(cart){const im=document.createElement('img');im.src='/icon?i=11';im.alt='螃蟹';oc.appendChild(im);oc.style.fontFamily='';oc.style.fontSize='';}
+else{oc.textContent='(_^_)';oc.style.fontFamily='var(--mono)';oc.style.fontSize='';}
+list.forEach((s,i)=>{
+let c=0;s.mem.forEach(m=>c+=counts[m]||0);
+const el=$('spc'+i);el.textContent=c;el.className='cnt'+(c?'':' zero');
+const ge=$('spg'+i);if(ge)paintGlyph(ge,s,cart);
+});
 document.querySelectorAll('#spgrid .sp').forEach(el=>{el.classList.toggle('sel',+el.dataset.i===selSp);});
 const rem=Math.max(0,maxF-fish);
 const qn=rem>0?Math.min(qty,rem):0;
 $('qVal').textContent=rem>0?qn:0;
 $('qHint').textContent=rem>0?('剩余空间 '+rem+' 条'):'鱼缸已满，先放生一些';
 $('btnAdd').disabled=rem<=0;
-const selName=selSp===RAND?'随机':SP[selSp].n;
+const selName=selSp===RAND?'随机':(list[selSp]?list[selSp].n:'随机');
 $('btnAdd').textContent=rem>0?('投放 '+qn+' 条 · '+selName):'鱼缸已满';
 renderInv();
 // 控制
@@ -794,7 +841,7 @@ box.appendChild(b);
 });
 }
 function initUI(){
-buildSp();
+spMode=false;buildSp(catList(false),false);
 document.querySelectorAll('[data-act]').forEach(b=>{
 b.onclick=()=>{
 const a=b.dataset.act;
@@ -811,9 +858,10 @@ $('qPlus').onclick=()=>{qty=Math.min(8,qty+1);render();};
 $('btnAdd').onclick=()=>{
 const rem=Math.max(0,(S.maxfish||8)-(S.fish||0));
 if(rem<=0){snack('鱼缸已满，先放生一些','bad');return;}
-const n=Math.min(qty,rem);
-const sp=selSp===RAND?-1:selSp;
-api('fishadd',{v:sp,n},'已投放 '+n+' 条 · '+(sp<0?'随机':SP[sp].n));
+const n=Math.min(qty,rem),list=catList((S.stl|0)===1);
+const it=selSp===RAND?null:list[selSp];
+const sp=it?it.rep:-1,nm=it?it.n:'随机';
+api('fishadd',{v:sp,n},'已投放 '+n+' 条 · '+nm);
 };
 $('volMinus').onclick=()=>{const v=Math.max(0,(S.vo||0)-5);api('vol',{v},null,{patch:{vo:v}});};
 $('volPlus').onclick=()=>{const v=Math.min(100,(S.vo||0)+5);api('vol',{v},null,{patch:{vo:v}});};
@@ -871,6 +919,17 @@ void handle_control() {
     html.replace("%APPREFIX%", cfg::kApPrefix);
     html.replace("%APPASS%", cfg::kApPass);
     s_web->send(200, "text/html", html);
+}
+
+void handle_icon() {
+    const int i = s_web->arg("i").toInt();
+    if (i < 0 || i >= console_icons::COUNT) {
+        s_web->send(404, "text/plain", "not found");
+        return;
+    }
+    const console_icons::Icon &ic = console_icons::get((uint8_t)i);
+    s_web->sendHeader("Cache-Control", "public, max-age=86400");
+    s_web->send_P(200, PSTR("image/png"), (PGM_P)ic.data, ic.len);
 }
 
 void handle_api() {
@@ -1068,6 +1127,7 @@ void start_sta_server() {
     MDNS.begin("cybertank");  // 局域网可用 http://cybertank.local 访问
     MDNS.addService("http", "tcp", 80);
     s_web->on("/", handle_control);
+    s_web->on("/icon", handle_icon);
     s_web->on("/api", handle_api);
     s_web->on("/scan", handle_scan);
     s_web->on("/save", HTTP_POST, handle_save);

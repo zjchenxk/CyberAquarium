@@ -10,7 +10,7 @@ namespace cfg {
 constexpr int kDefaultTransform = 0;
 
 // ---------------------------------------------------------------- 系统
-constexpr const char *kFwVersion = "1.2.0";
+constexpr const char *kFwVersion = "1.2.3";
 
 // 帧率上限
 constexpr int kFps = 30;

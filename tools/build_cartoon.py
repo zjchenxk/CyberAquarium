@@ -34,17 +34,17 @@ NCOLORS = 32
 
 # 文件名 -> (枚举名, 动画类型, 是否左右翻转成朝右, 目标尺寸)
 ASSETS = {
-    "天使鱼.png": ("ORANGE_ANGEL", "fish", True,  {"w": 54}),
-    "小丑鱼.png": ("CLOWN",        "fish", False, {"w": 54}),
+    "天使鱼.png": ("ORANGE_ANGEL", "fish", True,  {"w": 49}),
+    "小丑鱼.png": ("CLOWN",        "fish", False, {"w": 46}),
     "斑马鱼.png": ("ZEBRA",        "fish", True,  {"w": 46}),
-    "神仙鱼.png": ("ANGELFISH",    "fish", True,  {"h": 56}),
+    "神仙鱼.png": ("ANGELFISH",    "fish", True,  {"h": 45}),
     "紫灯鱼.png": ("PURPLE_TETRA", "fish", True,  {"w": 52}),
     "蓝灯鱼.png": ("BLUE_TETRA",   "fish", True,  {"w": 50}),
-    "蝴蝶鱼.png": ("BUTTERFLY",    "fish", False, {"w": 48}),
+    "蝴蝶鱼.png": ("BUTTERFLY",    "fish", False, {"w": 43}),
     "金鱼.png":   ("GOLDFISH",     "fish", False, {"w": 52}),
-    "魔鬼鱼.png": ("MANTA",        "manta", False, {"w": 58}, -90),
+    "魔鬼鱼.png": ("MANTA",        "manta", False, {"w": 61}, -90),
     "海马.png":   ("SEAHORSE",     "seahorse", True, {"h": 54}),
-    "水母.png":   ("JELLY",        "jelly", False, {"h": 62}),
+    "水母.png":   ("JELLY",        "jelly", False, {"h": 50}),
     "螃蟹.png":   ("CRAB",         "crab", False, {"w": 56}),
     "水草.png":   ("GRASS",        "plant", False, {"h": 66}),
     "阔叶草.png": ("BROADLEAF",    "plant", False, {"h": 58}),
@@ -148,6 +148,30 @@ def sample_bilinear(src, x, y):
     return out[0], out[1], out[2], out[3]
 
 
+def drop_specks(im, min_area=20):
+    """清掉形变后残留的孤立小碎片（如钳尖细连接被双线性采样拉断的零星像素）。"""
+    w, h = im.size
+    px = im.load()
+    seen = [[False] * w for _ in range(h)]
+    for y in range(h):
+        for x in range(w):
+            if px[x, y][3] <= 6 or seen[y][x]:
+                continue
+            stack, comp = [(x, y)], []
+            seen[y][x] = True
+            while stack:
+                cx, cy = stack.pop()
+                comp.append((cx, cy))
+                for nx, ny in ((cx + 1, cy), (cx - 1, cy), (cx, cy + 1), (cx, cy - 1),
+                               (cx + 1, cy + 1), (cx - 1, cy - 1), (cx + 1, cy - 1), (cx - 1, cy + 1)):
+                    if 0 <= nx < w and 0 <= ny < h and not seen[ny][nx] and px[nx, ny][3] > 6:
+                        seen[ny][nx] = True
+                        stack.append((nx, ny))
+            if len(comp) < min_area:
+                for cx, cy in comp:
+                    px[cx, cy] = (0, 0, 0, 0)
+
+
 def warp_frames(content, kind):
     """content: 缩放后的朝右 RGBA 图。返回若干帧 RGBA Image（含留白）。"""
     cw, ch = content.size
@@ -183,20 +207,47 @@ def warp_frames(content, kind):
 
     elif kind == "manta":
         half_h = ch_f * 0.5
-        tail_a = 2.2
+        # 尾巴：从身体左下根部斜向左下到尖端
+        tbx, tby = x0 + 0.285 * cw_f, y0 + 0.56 * ch_f
+        ttx, tty = x0 + 0.01 * cw_f, y0 + 0.975 * ch_f
+        tdx, tdy = ttx - tbx, tty - tby
+        tlen = math.hypot(tdx, tdy)
+        tux, tuy = tdx / tlen, tdy / tlen
+        pux, puy = tuy, -tux          # 垂直尾巴方向
+        tail_half = 0.095 * cw_f
+        tail_amp = max(4.0, 0.105 * cw_f)
+
+        def tail_weight(x, y):
+            vx, vy = x - tbx, y - tby
+            t = (vx * tux + vy * tuy) / tlen
+            if t <= 0.0:
+                return 0.0, 0.0
+            if t > 1.0:
+                t = 1.0
+            lat = -vx * tuy + vy * tux
+            lw = 1.0 - abs(lat) / tail_half
+            if lw <= 0.0:
+                return 0.0, 0.0
+            lw = lw * lw * (3.0 - 2.0 * lw)
+            return t, lw
 
         def inv(dx, dy, ph):
             w = 2.0 * math.pi * ph
-            ux = 0.0 if dx < x0 else (1.0 if dx > x1 else (dx - x0) / cw_f)  # 0 尾(左) 1 头(右)
+            # 尾巴：沿尾部传递的正弦波，越靠尖端摆幅越大
+            tw_t, tw_k = tail_weight(dx, dy)
+            if tw_k > 0.0:
+                off = tail_amp * (tw_t ** 1.5) * tw_k * math.sin(w - 4.2 * tw_t + 0.7)
+                dx -= pux * off
+                dy -= puy * off
+            ux = (dx - x0) / cw_f
+            ux = 0.0 if ux < 0.0 else (1.0 if ux > 1.0 else ux)
             wing_phase = w - 1.2 * (1.0 - ux)
             scale = 1.0 + 0.16 * math.sin(wing_phase)
-            tail_u = 1.0 - ux
-            tail_sway = tail_a * (tail_u ** 2.0) * math.sin(w + 1.0)
-            # 先估一次源 y 求权重，再修正
-            ys = cy + (dy - tail_sway - cy) / scale
+            ys = cy + (dy - cy) / scale
             wt = min(1.0, abs(ys - cy) / half_h) ** 0.75
+            wt *= 1.0 - 0.9 * tw_t * tw_k   # 尾巴交给尾部摆动，不被翅膀扇动拉扯
             scale = 1.0 + 0.16 * wt * math.sin(wing_phase)
-            ys = cy + (dy - tail_sway - cy) / scale
+            ys = cy + (dy - cy) / scale
             return dx, ys
 
     elif kind == "seahorse":
@@ -241,12 +292,61 @@ def warp_frames(content, kind):
         theta_a = math.radians(2.8)
         leg_top = y0 + 0.58 * ch_f
         leg_a = 2.6
-        claw_a = 1.8
-        claw_bot = y0 + 0.42 * ch_f
+
+        # 大钳子：绕肩部旋转，左右镜像同步举起/放下
+        claw_a = math.radians(19.0)
+        sh_y = y0 + 0.49 * ch_f
+        sh_lx, sh_rx = x0 + 0.16 * cw_f, x0 + 0.84 * cw_f
+        claw_gate_l, claw_gate_r = x0 + 0.30 * cw_f, x0 + 0.70 * cw_f
+        claw_reach = 0.26 * cw_f
+
+        # 眼睛：绕眼柄根部左右晃动
+        eye_a = math.radians(24.0)
+        eye_base_y = y0 + 0.48 * ch_f
+        eye_len = 0.19 * ch_f
+        eye_lx, eye_rx = x0 + 0.375 * cw_f, x0 + 0.607 * cw_f
+        eye_core, eye_fade = 0.075 * cw_f, 0.11 * cw_f
+
+        def rot_about(px_, py_, ang, x, y):
+            ct, st = math.cos(ang), math.sin(ang)
+            rx, ry = x - px_, y - py_
+            return px_ + rx * ct - ry * st, py_ + rx * st + ry * ct
+
+        def smooth01(u):
+            u = 0.0 if u < 0.0 else (1.0 if u > 1.0 else u)
+            return u * u * (3.0 - 2.0 * u)
 
         def inv(dx, dy, ph):
             w = 2.0 * math.pi * ph
             theta = theta_a * math.sin(w)
+            gx, gy = dx, dy
+            # 用源坐标迭代估算逆映射：权重按源坐标取，摆出去的钳尖不会撞上分区边界
+            for _ in range(3):
+                sx, sy = dx, dy
+                # 眼睛：带权重绕根部摆动，眼睛球整体转、眼柄平滑弯曲
+                if gy < eye_base_y:
+                    u = (eye_base_y - gy) / eye_len
+                    u = 0.0 if u < 0.0 else (1.0 if u > 1.0 else u)
+                    if u > 0.0:
+                        for ex, lag in ((eye_lx, 0.0), (eye_rx, 0.55)):
+                            d = abs(gx - ex)
+                            if d < eye_fade:
+                                k = 1.0 if d <= eye_core else (eye_fade - d) / (eye_fade - eye_core)
+                                ang = eye_a * u * smooth01(k) * math.sin(w + lag)
+                                sx, sy = rot_about(ex, eye_base_y, ang, sx, sy)
+                # 大钳子：绕肩部旋转舞动（左右镜像 → 同时举起/放下）
+                if gy < sh_y:
+                    s = math.sin(w + 0.2)
+                    if gx < claw_gate_l:
+                        u = math.hypot(gx - sh_lx, gy - sh_y) / claw_reach
+                        ang = claw_a * s * smooth01(u)
+                        sx, sy = rot_about(sh_lx, sh_y, ang, sx, sy)
+                    elif gx > claw_gate_r:
+                        u = math.hypot(gx - sh_rx, gy - sh_y) / claw_reach
+                        ang = -claw_a * s * smooth01(u)
+                        sx, sy = rot_about(sh_rx, sh_y, ang, sx, sy)
+                gx, gy = sx, sy
+            dx, dy = gx, gy
             # 腿：左右交替抬起
             if dy > leg_top:
                 wl = (dy - leg_top) / max(1.0, y1 - leg_top)
@@ -254,14 +354,6 @@ def warp_frames(content, kind):
                 side_ph = w if dx < cx else w + math.pi
                 lift = max(0.0, math.sin(side_ph))
                 dy = dy + leg_a * lift * wl  # 逆映射：前向向上抬，源坐标向下取
-            # 钳子：左右开合
-            if dy < claw_bot:
-                wc = (claw_bot - dy) / max(1.0, claw_bot - y0)
-                wc = 0.0 if wc < 0.0 else (1.0 if wc > 1.0 else wc)
-                side = -1.0 if dx < cx else 1.0
-                if abs(dx - cx) > 0.24 * cw_f:
-                    open_k = max(0.0, math.sin(w + (0.5 if side > 0 else 2.3)))
-                    dy = dy + claw_a * open_k * wc
             # 整体轻微摇摆 + 起伏
             dy = dy - 0.8 * math.sin(2.0 * w + 0.4)
             rx = dx - pivot_x
@@ -307,6 +399,7 @@ def warp_frames(content, kind):
                 k = 255.0 / a
                 px[x, y] = (min(255, int(r * k + 0.5)), min(255, int(g * k + 0.5)),
                             min(255, int(b * k + 0.5)), int(a + 0.5))
+        drop_specks(dst)
         out.append(dst)
     return out
 
