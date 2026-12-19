@@ -190,8 +190,12 @@ void render_weather(gfx::Canvas &c, const SystemInfo &info, float t) {
             gfx::text_centered(c, FONT_UI_L, W / 2, 170, "密码 12345678", C(C_BRIGHT), 255, 1);
             gfx::text_centered(c, FONT_UI, W / 2, 204, "打开网页配置 WiFi 与城市", C(C_DIM), 255);
         } else {
-            gfx::text_centered(c, FONT_UI, W / 2, 118, "正在连接网络…", C(C_DIM), 255, 1);
-            gfx::text_centered(c, FONT_UI, W / 2, 144, "连接成功后自动获取天气", C(C_DIM), 255);
+            gfx::text_centered(c, FONT_UI, W / 2, 118,
+                               info.net_connected ? "正在获取天气…" : "正在连接网络…", C(C_DIM),
+                               255, 1);
+            gfx::text_centered(c, FONT_UI, W / 2, 144,
+                               info.net_connected ? "联网成功，正在同步天气…" : "连接成功后自动获取天气",
+                               C(C_DIM), 255);
         }
         return;
     }
@@ -331,7 +335,7 @@ void render_battery(gfx::Canvas &c, const SystemInfo &info, float t) {
     }
     gfx::text_centered(c, FONT_UI, W / 2, 190, buf, C(C_DIM), 255);
 
-    // 音量滑块（点/拖动或 PLUS/MINUS 键调节）
+    // 音量滑块（点/拖动或电量页 PLUS 键调节）
     const int vol = info.volume < 0 ? 0 : info.volume > 100 ? 100 : info.volume;
     snprintf(buf, sizeof(buf), "音量 %d%%", vol);
     gfx::text_draw(c, FONT_UI, 20, 213, buf, C(C_DIM), 255);

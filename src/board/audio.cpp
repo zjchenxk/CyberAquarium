@@ -20,7 +20,7 @@ i2s_chan_handle_t s_i2s = nullptr;
 es8311_handle_t s_codec = nullptr;
 bool s_ready = false;
 bool s_enabled = true;
-uint8_t s_volume = 20;
+uint8_t s_volume = 15;
 
 // ---------------------------------------------------------------- 合成器
 // 环境冒泡声是内嵌的实录水泡循环（bubble_pcm.c），其余音效仍是

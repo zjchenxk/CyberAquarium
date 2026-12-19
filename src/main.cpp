@@ -1,7 +1,7 @@
 // 赛博鱼缸 · 主程序
 // 双击棱镜喂食；左右倾斜切页（鱼缸 / 天气 / 时间 / 电量）；按住鱼缸可摸鱼逗螃蟹；
-// PLUS 短按撒一把 / 长按切换棱镜画面方向；MINUS 短按下一页 / 长按声音开关；PWR 长按关机。
-// 音量：电量页底部滑块拖动，或电量页 PLUS/MINUS 短按 ±10%，或网页滑块、串口 +/-。
+// PLUS 短按撒一把 / 长按切换棱镜画面方向；MINUS(BOOT) 短按下一页（循环）/ 长按声音开关；PWR 长按关机。
+// 触摸左右滑动切页；音量：电量页底部滑块拖动、电量页 PLUS 短按 +5%，或网页滑块、串口 +/-（步进 5%）。
 #include <Arduino.h>
 #include <esp_heap_caps.h>
 #include <esp_system.h>
@@ -33,6 +33,8 @@ constexpr uint32_t kMinusLongMs = 1200;
 constexpr uint32_t kPwrLongMs = 1500;
 constexpr uint32_t kTapMaxMs = cfg::kTapMaxMs;
 constexpr uint32_t kCursorDelayMs = 110;  // 按住多久后开始驱动鱼缸光标
+constexpr int kSwipeMinPx = 36;           // 左右滑动切页的最小水平位移
+constexpr uint32_t kSwipeMaxMs = 600;     // 超过这个时长视为拖动而非滑动
 
 uint16_t *s_fb = nullptr;     // 渲染目标
 uint16_t *s_fb_tx = nullptr;  // 棱镜方向变换后的推屏缓冲
@@ -222,6 +224,7 @@ void update_info(uint32_t now) {
     s_info.bat_pct = s_bat_pct;
 
     s_info.net_mode = s_net.mode;
+    s_info.net_connected = s_net.connected;
     s_info.ip = s_net.ip;
     s_info.ap_name = s_net.ap_name;
     s_info.rssi = s_net.rssi;
@@ -369,6 +372,15 @@ void handle_touch(uint32_t now) {
             s_tank.clear_cursor();
             s_touch.cursorActive = false;
         }
+        // 左右滑动切页：左滑下一页，右滑上一页
+        const int adx = s_touch.x - s_touch.x0, ady = s_touch.y - s_touch.y0;
+        const int sx = adx < 0 ? -adx : adx, sy = ady < 0 ? -ady : ady;
+        if (s_touch.moved && dur <= kSwipeMaxMs && sx >= kSwipeMinPx && sx > sy) {
+            s_touch.pend = false;
+            const int dir = adx < 0 ? 1 : -1;
+            goto_page(s_page + dir, true, dir);
+            return;
+        }
         if (!s_touch.moved && dur <= kTapMaxMs) {
             if (s_page != pages::PAGE_TANK) {
                 // 信息页单击：回到鱼缸
@@ -421,7 +433,7 @@ void handle_buttons(uint32_t now) {
     }
     if ((up & BTN_PLUS) && !s_plus_long) {
         if (s_page == pages::PAGE_BATTERY) {
-            volume_apply((int)s_cfg.volume + 10, true, true);
+            volume_apply((int)s_cfg.volume + 5, true, true);
         } else {
             s_tank.feed_handful();
             if (s_page != pages::PAGE_TANK) goto_page(pages::PAGE_TANK, true, -1);
@@ -429,7 +441,7 @@ void handle_buttons(uint32_t now) {
         }
     }
 
-    // MINUS：短按下一页（电量页为音量 -10%）；长按声音开关
+    // MINUS (BOOT)：短按下一页（循环，电量页也切页回鱼缸）；长按声音开关
     if (down & BTN_MINUS) {
         s_t_minus = now;
         s_minus_long = false;
@@ -439,11 +451,7 @@ void handle_buttons(uint32_t now) {
         toggle_sound();
     }
     if ((up & BTN_MINUS) && !s_minus_long) {
-        if (s_page == pages::PAGE_BATTERY) {
-            volume_apply((int)s_cfg.volume - 10, true, true);
-        } else {
-            goto_page(s_page + 1, true, +1);
-        }
+        goto_page(s_page + 1, true, +1);
     }
 
     // PWR：长按关机
@@ -556,8 +564,8 @@ void handle_serial() {
             case 'x': cycle_transform(); break;
             case 's': toggle_sound(); break;
             case '+':
-            case '=': volume_apply((int)s_cfg.volume + 10, true, true); break;
-            case '-': volume_apply((int)s_cfg.volume - 10, true, true); break;
+            case '=': volume_apply((int)s_cfg.volume + 5, true, true); break;
+            case '-': volume_apply((int)s_cfg.volume - 5, true, true); break;
             case 'v': Serial.printf("[vol] 当前音量 %d%%\n", (int)s_cfg.volume); break;
             case 'w': s_tank.stir(1.0f); break;
             case 'c': s_tank.click_at_px(120, 120); break;

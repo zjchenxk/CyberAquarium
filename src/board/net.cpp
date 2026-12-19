@@ -372,12 +372,16 @@ void fetch_weather() {
         const int rc = http.GET();
         if (rc == 200) {
             const String body = http.getString();
-            ok = jnum(body, "temperature_2m", temp) && jnum(body, "weather_code", code);
-            jnum(body, "apparent_temperature", feels);
-            jnum(body, "relative_humidity_2m", hum);
-            jnum(body, "wind_speed_10m", wind);
-            jnum(body, "is_day", isday);
-            if (!jnum(body, "apparent_temperature", feels)) feels = temp;
+            // current_units 段里有同名的字符串字段（"temperature_2m":"°C"），
+            // 只在 "current":{...} 段内解析，否则会命中单位段导致解析失败
+            int cp = body.indexOf("\"current\":");
+            const String cur = cp >= 0 ? body.substring(cp) : body;
+            ok = jnum(cur, "temperature_2m", temp) && jnum(cur, "weather_code", code);
+            if (!jnum(cur, "apparent_temperature", feels)) feels = temp;
+            jnum(cur, "relative_humidity_2m", hum);
+            jnum(cur, "wind_speed_10m", wind);
+            jnum(cur, "is_day", isday);
+            if (!ok) Serial.println("[net] 天气数据解析失败");
         } else {
             Serial.printf("[net] 天气 HTTP %d\n", rc);
         }
@@ -472,9 +476,8 @@ void net_task(void *) {
         s_prefs.begin("net", false);
         s_prefs.putUChar("boottry", 0);
         s_prefs.end();
-        setenv("TZ", "CST-8", 1);
-        tzset();
-        configTime(0, 0, "ntp.aliyun.com", "ntp1.aliyun.com", "time.cloudflare.com");
+        // 必须用 configTzTime：configTime() 内部会重新 setenv(TZ) 把时区覆盖成 UTC
+        configTzTime("CST-8", "ntp.aliyun.com", "ntp1.aliyun.com", "time.cloudflare.com");
         const String ip = WiFi.localIP().toString();
         const int rssi = WiFi.RSSI();
         portENTER_CRITICAL(&s_mux);

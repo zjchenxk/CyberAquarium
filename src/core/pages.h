@@ -35,12 +35,13 @@ struct SystemInfo {
     int bat_pct = 0;
 
     int net_mode = 0;  // 0=AP 配网, 1=STA, 2=关闭
+    bool net_connected = false;
     const char *ip = "";
     const char *ap_name = "";
     int rssi = 0;
 
     bool sound_on = true;
-    int volume = 20;
+    int volume = 15;
     int brightness = 85;
 };
 

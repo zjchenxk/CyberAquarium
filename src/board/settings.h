@@ -5,7 +5,7 @@
 
 struct Settings {
     uint8_t brightness = 85;
-    uint8_t volume = 20;
+    uint8_t volume = 15;
     bool sound_on = true;
     uint8_t transform = 2;  // 0 无 / 1 左右镜像 / 2 上下 / 3 旋转 180°
 };

@@ -16,7 +16,7 @@ constexpr int kFps = 30;
 constexpr int kDefaultBrightness = 85;
 
 // 默认音量 0~100
-constexpr int kDefaultVolume = 20;
+constexpr int kDefaultVolume = 15;
 
 // ---------------------------------------------------------------- 倾斜切页
 // 把板子竖直立起来时，水平轴（左右方向）的重力分量约 0~1g。

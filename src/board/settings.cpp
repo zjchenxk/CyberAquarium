@@ -14,8 +14,8 @@ void settings_load(Settings &s) {
     Preferences p;
     p.begin(kNs, true);
     s.brightness = p.getUChar("bright", cfg::kDefaultBrightness);
-    // 用新键名 vol3：旧固件默认 60/40 偏大，升级后直接采用新的默认音量 20
-    s.volume = p.getUChar("vol3", cfg::kDefaultVolume);
+    // 用新键名 vol4：默认音量从 20 再降到 15（开发板喇叭小声些更耐听），升级后直接采用新默认值
+    s.volume = p.getUChar("vol4", cfg::kDefaultVolume);
     s.sound_on = p.getUChar("snd", 1) != 0;
     // 用新键名 rot（旧固件的 xf 默认值与现在不同，避免沿用旧值）
     s.transform = p.getUChar("rot", cfg::kDefaultTransform);
@@ -30,7 +30,7 @@ void settings_save(const Settings &s) {
     Preferences p;
     p.begin(kNs, false);
     p.putUChar("bright", s.brightness);
-    p.putUChar("vol3", s.volume);
+    p.putUChar("vol4", s.volume);
     p.putUChar("snd", s.sound_on ? 1 : 0);
     p.putUChar("rot", s.transform);
     p.end();
