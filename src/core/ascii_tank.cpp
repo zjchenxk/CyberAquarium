@@ -2052,31 +2052,12 @@ void Tank::render_grid(gfx::Canvas &c) {
 
 void Tank::render_cartoon_plants(gfx::Canvas &c) {
     constexpr int MARGIN = 7;  // 与 tools/build_cartoon.py 的画布留白一致
-    const int sandTop = PAD_Y + (SEABED_ROW - 1) * CELL_H;  // 192
+    const int groundY = gfx::H - 4;  // 水草/珊瑚根部贴近画面底部
     const uint16_t seed = sandSeed_ ? sandSeed_ : 1;
     auto frac = [](float v) { return v - floorf(v); };
 
-    // 珊瑚：从 5 个候选位里挑离水草最远的一处（带种子偏置），避免被水草完全挡住
+    // 珊瑚：放在最右侧水草与左侧水草之间的空隙中间
     const float r1 = frac(sinf(seed * 12.9898f + 7.1f) * 43758.5453f);
-    int coralX = 36;
-    {
-        const int cand[5] = {36, 78, 120, 162, 204};
-        const int bias = 30 + (int)(r1 * 180.0f);
-        int bestScore = -100000;
-        for (int c = 0; c < 5; c++) {
-            int minD = 999;
-            for (int i = 0; i < plant_n_; i++) {
-                const int px = lroundf(plants_[i].x * CELL_W);
-                const int d = abs(px - cand[c]);
-                if (d < minD) minD = d;
-            }
-            const int score = minD * 6 - abs(cand[c] - bias);
-            if (score > bestScore) {
-                bestScore = score;
-                coralX = cand[c];
-            }
-        }
-    }
 
     // 水草 / 阔叶草：按 x 从左到右交替摆放，按间距抽稀避免过挤
     int order[10];
@@ -2092,6 +2073,7 @@ void Tank::render_cartoon_plants(gfx::Canvas &c) {
         order[j + 1] = v;
     }
     int lastX = -1000;
+    int drawnX[6];
     int drawn = 0;
     for (int k = 0; k < n && drawn < 5; k++) {
         const int i = order[k];
@@ -2101,19 +2083,37 @@ void Tank::render_cartoon_plants(gfx::Canvas &c) {
         if (px > gfx::W - 28) px = gfx::W - 28;
         if (px - lastX < 42) continue;
         lastX = px;
+        drawnX[drawn] = px;
         const uint8_t id = ((i + k) & 1) ? cartoon::SPR_BROADLEAF : cartoon::SPR_GRASS;
         const cartoon::Sprite &sp = cartoon::sprite(id);
         const float rate = 0.30f + 0.04f * (float)(k & 3);
         const float ph = t_ * rate + (float)k * 0.23f + pl.phase * 0.12f;
         const int frame = (int)floorf(ph * (float)sp.nframes) % sp.nframes;
         const bool flip = ((k * 7 + seed) & 1) != 0;
-        const int cy = sandTop + 16 - (int)sp.h / 2 + MARGIN;
+        const int cy = groundY - (int)sp.h / 2 + MARGIN;
         cartoon::draw(c, id, frame, px, cy, flip, 240);
         drawn++;
     }
 
+    // 最右侧补一棵水草，避免右下角空荡
+    const int rightX = gfx::W - 28;
+    if (lastX < rightX - 36 && drawn < 6) {
+        const cartoon::Sprite &sp = cartoon::sprite(cartoon::SPR_GRASS);
+        const int k = drawn;
+        const float rate = 0.30f + 0.04f * (float)(k & 3);
+        const float ph = t_ * rate + (float)k * 0.23f;
+        const int frame = (int)floorf(ph * (float)sp.nframes) % sp.nframes;
+        const bool flip = ((k * 7 + seed) & 1) != 0;
+        const int cy = groundY - (int)sp.h / 2 + MARGIN;
+        cartoon::draw(c, cartoon::SPR_GRASS, frame, rightX, cy, flip, 240);
+        drawnX[drawn++] = rightX;
+    }
+
+    int coralX = drawn >= 2 ? (drawnX[drawn - 2] + drawnX[drawn - 1]) / 2 : gfx::W / 2;
+    if (coralX < 36) coralX = 36;
+    if (coralX > gfx::W - 36) coralX = gfx::W - 36;
     const cartoon::Sprite &csp = cartoon::sprite(cartoon::SPR_CORAL);
-    const int ccy = sandTop + 16 - (int)csp.h / 2 + MARGIN;
+    const int ccy = groundY - (int)csp.h / 2 + MARGIN;
     cartoon::draw(c, cartoon::SPR_CORAL, 0, coralX, ccy, r1 > 0.5f, 245);
 }
 
@@ -2148,12 +2148,14 @@ void Tank::render_cartoon_creatures(gfx::Canvas &c) {
         const Crab &crab = crab_;
         const bool asleep = crab.mode == CRAB_SLEEP && crab.pinch <= 0;
         const int cx = PAD_X + lroundf((crab.x + CRAB_W * 0.5f) * CELL_W);
-        const int cy = PAD_Y + lroundf((crab.y + 0.55f - crab.air) * CELL_H);
         float rate = asleep ? 0.22f : 1.5f;
         if (crab.pinch > 0) rate = 2.8f;
         const float ph = t_ * rate + 0.37f;
         const cartoon::Sprite &sp = cartoon::sprite(cartoon::SPR_CRAB);
         const int frame = (int)floorf(ph * (float)sp.nframes) % sp.nframes;
+        const int groundY = gfx::H - 4;  // 与水草/珊瑚同一底部基准
+        const int cy = groundY - (int)sp.h / 2 + 7 + lroundf((crab.y - CRAB_Y) * CELL_H) -
+                       lroundf(crab.air * CELL_H);
         cartoon::draw(c, cartoon::SPR_CRAB, frame, cx, cy, false, asleep ? 185 : 256);
     }
 }
@@ -2163,7 +2165,6 @@ void Tank::render(gfx::Canvas &c) {
     compose();
     if (cartoon_) {
         render_cartoon_plants(c);
-        render_sand(c);
         render_grid(c);
         render_cartoon_creatures(c);
     } else {
