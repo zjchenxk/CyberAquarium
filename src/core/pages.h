@@ -43,6 +43,7 @@ struct SystemInfo {
     bool sound_on = true;
     int volume = 15;
     int brightness = 85;
+    int style = 1;  // 0 = ASCII 字符画 / 1 = 卡通精灵
 };
 
 const char *page_key(int page);   // "tank"/"weather"/"clock"/"battery"

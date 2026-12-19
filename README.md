@@ -3,6 +3,10 @@
 基于 **微雪 ESP32-S3-Touch-LCD-1.54**（带电池包和喇叭）+ **30mm 分光棱镜** 的桌面赛博鱼缸。
 鱼缸引擎移植自 [PanXingcheng01/cyber-aquarium](https://github.com/PanXingcheng01/cyber-aquarium)：24×18 字符网格、小丑/胆小/好奇/被动 4 种行为原型，在 12 种经典鱼形基础上扩展出发光水母、热带神仙鱼、发光灯笼鱼、蝴蝶鱼、小海马共 17 种鱼（含饥饿/追逐/睡觉/摸鱼/逗螃蟹等完整行为；鱼身与基础字符为 1px 细线手绘/常规体字形，水母与灯笼鱼带呼吸脉动光晕）。
 
+鱼缸支持两种画面风格，在手机控制台「控制 → 画面风格」或串口 `k` 随时切换（立即生效并存入 NVS）：
+- **ASCII 字符画**：经典细线字符鱼（`><(((o>`）+ 线描水草
+- **卡通精灵**：由 `assets/cartoon/` 的透明底 PNG 离线形变成 8 帧循环动画——鱼摇头摆尾、水母伞盖脉动+触手漂动、魔鬼鱼扇翼、海马摇晃、螃蟹交替迈腿+开合钳子、水草随流摇摆，外加珊瑚装饰（12 种鱼图对应 17 个品种，部分品种共用贴图）
+
 - 双击棱镜 **喂食**（在点到的位置撒食，鱼会冲过来抢）
 - 左右 **倾斜切页**：鱼缸 → 天气 → 时间 → 电量
 - **实时合成音效**：冒泡、落水、吃食、鱼窜动水流、螃蟹夹手、爱心、切页提示音 + 环境水声
@@ -53,7 +57,7 @@
 
 ### 页面
 
-1. **鱼缸**：字符画鱼缸（`><(((o>` 细线字符鱼、水草、沙床、螃蟹），无底部状态栏
+1. **鱼缸**：两种风格可切换——ASCII 字符画（`><(((o>` 细线字符鱼、水草、沙床、螃蟹）或卡通精灵（同套行为逻辑，彩色插画动画），无底部状态栏
 2. **天气**：2 倍放大的 ASCII 天气图标（晴/月/多云/阴/雾/雨/雪/雷）、大号温度、体感/湿度/风速、城市与更新时间；未配网时显示配网热点与密码提示
 3. **时间**：大号 HH:MM、秒进度条、年月日星期、NTP 状态
 4. **电量**：大号百分比、分段电池条（充电时高光扫动）、充电中/电池供电/外接电源、电压、WiFi 信号、底部音量滑块（点/拖动或 PLUS 短按 +5%）
@@ -95,13 +99,13 @@ ES8311 + I2S（22050Hz，核心 0 独立任务）：
 | 标签页 | 功能 |
 | --- | --- |
 | **鱼缸** | 投喂一把 / 搅水 / 换水 / 换景；从 17 个品种（或随机）中选择并设置数量投放小鱼（鱼缸上限 8 条）；按品种查看鱼群与饱食度，单条或全部放生（至少保留 1 条鱼）；鱼缸概览和居民列表同时显示常驻的螃蟹（不可放生） |
-| **控制** | 音量滑块（±5% 与声音开关）、屏幕亮度滑块、棱镜模式开关（一键上下翻转）与 4 种画面方向、切换屏幕页面（上一页 / 下一页 / 指定页） |
+| **控制** | 音量滑块（±5% 与声音开关）、屏幕亮度滑块、棱镜模式开关（一键上下翻转）与 4 种画面方向、画面风格切换（ASCII 字符画 / 卡通精灵）、切换屏幕页面（上一页 / 下一页 / 指定页） |
 | **网络** | 查看当前 WiFi、IP、信号强度与城市；扫描附近 WiFi、修改 WiFi / 密码 / 城市并保存重启；清除 WiFi 进入配网热点 |
 | **系统** | 电池百分比 / 电压 / 充放电状态、小鱼数量与饱食度、当前页面、时间与天气、固件版本、重启原因、运行时间、空闲内存 / PSRAM / Flash、芯片与 MAC 地址 |
 
 > 修改 WiFi 时密码留空且名称不变会沿用已保存密码（只改城市即可直接保存）。更换到其他 WiFi 后设备 IP 可能变化，可访问 `http://cybertank.local`；连不上新网络时设备会自动开启配网热点。
 
-网页接口 `GET /api?cmd=...` 支持：`feed` / `stir` / `clear` / `rescape`、`prev` / `next` / `page&v=0..3`、`fishadd&v=品种&n=数量`（`v=-1` 随机）/ `fishrelease&v=品种&n=数量`、`vol&v=` / `snd&v=0|1`、`bright&v=`、`tr&v=0..3`（棱镜画面方向）、`resetwifi`；`GET /scan` 返回扫描到的 WiFi 列表（含信号强度）。
+网页接口 `GET /api?cmd=...` 支持：`feed` / `stir` / `clear` / `rescape`、`prev` / `next` / `page&v=0..3`、`fishadd&v=品种&n=数量`（`v=-1` 随机）/ `fishrelease&v=品种&n=数量`、`vol&v=` / `snd&v=0|1`、`bright&v=`、`tr&v=0..3`（棱镜画面方向）、`style&v=0|1`（0 ASCII / 1 卡通）、`resetwifi`；`GET /scan` 返回扫描到的 WiFi 列表（含信号强度）。
 
 时间用 NTP（aliyun / cloudflare，CST-8）；天气用 Open-Meteo（免 key），每 30 分钟刷新，失败 20 秒重试。
 重启联上 NTP 后，会根据存档里的时间戳按离线速率（正常的 0.1 倍，约每小时 -2%，单次最多 -60%）补扣饥饿。
@@ -123,6 +127,7 @@ ES8311 + I2S（22050Hz，核心 0 独立任务）：
 | `q` / `e` / `w` | 换水 / 换景 / 搅水 |
 | `c` | 在屏幕中心单击（吓鱼/逗螃蟹） |
 | `x` | 循环切换画面翻转方向 |
+| `k` | 切换鱼缸画面风格（ASCII 字符画 / 卡通精灵） |
 | `s` | 声音开/关 |
 | `+` / `-` | 音量 +5% / -5%（`=` 同 `+`） |
 | `v` | 查询当前音量 |
@@ -149,19 +154,21 @@ tools\pio.cmd device monitor             :: 串口日志
 
 ```bash
 g++ -O2 -std=gnu++17 -Iinclude -Isrc tools/preview/main.cpp \
-    src/core/gfx.cpp src/core/ascii_tank.cpp src/core/pages.cpp src/core/font_gen.c \
-    -o build/preview.exe
-python tools/preview.py tank    # -> build/tank_sheet.png
+    src/core/gfx.cpp src/core/ascii_tank.cpp src/core/cartoon.cpp src/core/cartoon_assets.cpp \
+    src/core/pages.cpp src/core/font_gen.c -o build/preview.exe
+python tools/preview.py tank    # -> build/tank_sheet.png（ASCII 风格）
 python tools/preview.py pages   # -> build/pages_sheet.png（含配网/未对时/低电量/雨雪等状态）
 python tools/preview.py wipe    # 切页过渡
 python tools/preview.py fish    # 各鱼种/配色近景
 python tools/preview.py anim    # 鱼缸动画 -> build/tank_anim.gif
+./build/preview.exe build/cartoonanim cartoonanim   # 卡通风格动画帧（配 preview.py 同款方式合成 GIF）
 ```
 
-### 重新生成字库 / 冒泡音频
+### 重新生成字库 / 卡通素材 / 冒泡音频
 
 ```bash
 python tools/gen_font.py          # 需要 Pillow 与系统字体 msyhbd.ttc / consolab.ttf
+python tools/build_cartoon.py     # assets/cartoon/*.png -> 逐帧形变 + src/core/cartoon_assets.cpp + build/cartoon_preview/
 python tools/gen_bubble_audio.py  # 需要 miniaudio；assets/water-bubbling.mp3 -> src/board/bubble_pcm.c
 ```
 
@@ -174,7 +181,9 @@ include/board_pins.h       板载引脚
 include/config.h           可调参数（翻转默认值、帧率、倾斜阈值、夜间、AP 前缀）
 src/core/gfx.{h,cpp}       240x240 RGB565 软件画布：混合/渐变、圆角框、位图文字、网格字形、画面变换
 src/core/font_gen.{h,c}    自动生成字库（GRID_FONT 9x12 + FONT_UI/UI_L/TITLE/BIG）
-src/core/ascii_tank.{h,cpp} 字符网格鱼缸引擎（行为 + 渲染，移植自参考仓库）
+src/core/ascii_tank.{h,cpp} 字符网格鱼缸引擎（行为 + 渲染，移植自参考仓库；同时负责卡通模式绘制）
+src/core/cartoon.{h,cpp}   卡通精灵绘制（32 色 + 3bit alpha，水平翻转/亮度/裁剪）
+src/core/cartoon_assets.cpp 脚本生成的卡通精灵帧数据（约 413 KB）
 src/core/pages.{h,cpp}     天气/时间/电量页、切页过渡、toast
 src/board/display.*        ST7789（GFX Library）+ 背光 PWM
 src/board/touch.*          CST816 触摸（SensorLib）
@@ -184,11 +193,13 @@ src/board/power.*          电池 ADC / 充电检测 / BAT_EN
 src/board/audio.*          ES8311 + I2S 音频输出（实录冒泡循环 + 合成音效）
 src/board/bubble_pcm.*     内嵌的实录冒泡声 PCM（脚本生成）
 assets/water-bubbling.mp3  冒泡环境声源文件
+assets/cartoon/*.png       卡通风格素材（透明底 PNG：鱼/水母/海马/螃蟹/水草/珊瑚）
 src/board/settings.*       NVS 设置与鱼缸存档
 src/board/net.*            WiFi 配网门户 / 手机控制台网页 / NTP / Open-Meteo（FreeRTOS 任务）
 src/board/es8311/          ES8311 驱动
 src/main.cpp               主循环：手势/按键/倾斜状态机、渲染、推屏、存档
 tools/gen_font.py          字库生成脚本
+tools/build_cartoon.py     卡通素材形变动画 + 打包脚本
 tools/preview/ + preview.py 宿主机预览
 tools/pio.cmd              PlatformIO 包装脚本
 ```

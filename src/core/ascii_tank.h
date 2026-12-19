@@ -89,6 +89,10 @@ public:
     void render(gfx::Canvas &c);
     Events consume_events();
 
+    // 画面风格：false = ASCII 字符画，true = 卡通精灵（assets/cartoon）
+    void set_cartoon(bool on) { cartoon_ = on; }
+    bool cartoon() const { return cartoon_; }
+
     // ---------------------------------------------------------------- 输入（逻辑像素）
     bool feed_at_px(int x, int y);   // 双击：在该点撒 1~3 颗食；点不在水里则落到水面中间
     void feed_handful();             // 撒一把（12 颗）
@@ -247,6 +251,7 @@ private:
     int crabGlyph_n_ = 0;
 
     Events ev_;
+    bool cartoon_ = false;
 
     // ---------------------------------------------------------------- 工具
     uint32_t rng_next();
@@ -316,6 +321,8 @@ private:
     void render_sand(gfx::Canvas &c);
     void render_glow(gfx::Canvas &c);
     void render_grid(gfx::Canvas &c);
+    void render_cartoon_plants(gfx::Canvas &c);
+    void render_cartoon_creatures(gfx::Canvas &c);
 
     void put(float c, float r, uint8_t ch, uint16_t color, bool outline = true);
     int fish_wave_px(const Fish &f, int i, int len) const;

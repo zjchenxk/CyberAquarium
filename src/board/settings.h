@@ -8,6 +8,7 @@ struct Settings {
     uint8_t volume = 15;
     bool sound_on = true;
     uint8_t transform = 2;  // 0 无 / 1 左右镜像 / 2 上下 / 3 旋转 180°
+    uint8_t style = 1;      // 0 = ASCII 字符画 / 1 = 卡通精灵
 };
 
 void settings_load(Settings &s);

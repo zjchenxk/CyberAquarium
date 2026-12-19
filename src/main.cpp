@@ -152,6 +152,14 @@ void volume_apply(int v, bool save, bool toast) {
     }
 }
 
+void style_apply(int style, bool save, bool toast) {
+    s_cfg.style = style ? 1 : 0;
+    s_tank.set_cartoon(s_cfg.style != 0);
+    s_info.style = s_cfg.style;
+    if (save) settings_save(s_cfg);
+    if (toast) show_toast(s_cfg.style ? "画面风格 · 卡通精灵" : "画面风格 · ASCII 字符画");
+}
+
 void save_tank_now() {
     tank::TankSave ts;
     s_tank.snapshot(ts);
@@ -233,6 +241,7 @@ void update_info(uint32_t now) {
     s_info.sound_on = s_cfg.sound_on;
     s_info.volume = s_cfg.volume;
     s_info.brightness = s_cfg.brightness;
+    s_info.style = s_cfg.style;
 }
 
 // NTP 首次同步后：按上次保存时间做离线饱食度扣减（离线速率 0.1）
@@ -264,6 +273,7 @@ void publish_snapshot() {
     sn.vol = s_cfg.volume;
     sn.sound_on = s_cfg.sound_on ? 1 : 0;
     sn.transform = s_transform;
+    sn.style = s_cfg.style;
     sn.bat_pct = s_bat_pct;
     sn.charging = s_charging ? 1 : 0;
     sn.bat_present = s_bat_present ? 1 : 0;
@@ -372,6 +382,7 @@ void handle_net_cmds() {
                 settings_save(s_cfg);
                 show_toast(transform_toast(s_transform));
                 break;
+            case NCMD_STYLE_SET: style_apply(m.v, true, true); break;
             default: break;
         }
     }
@@ -628,6 +639,7 @@ void handle_serial() {
                 show_toast("已投喂");
                 break;
             case 'x': cycle_transform(); break;
+            case 'k': style_apply(s_cfg.style ? 0 : 1, true, true); break;
             case 's': toggle_sound(); break;
             case '+':
             case '=': volume_apply((int)s_cfg.volume + 5, true, true); break;
@@ -651,7 +663,7 @@ void handle_serial() {
             case 'h':
             case '?':
                 Serial.println(
-                    "命令: 1-4 切页 | n/p 下/上一页 | f 撒食 | x 画面翻转 | s 声音 | +/- 音量 | "
+                    "命令: 1-4 切页 | n/p 下/上一页 | f 撒食 | x 画面翻转 | k 切换画面风格 | s 声音 | +/- 音量 | "
                     "v 音量查询 | w 搅水 | c 单击中间 | a/r 加/减鱼 | q 换水 | e 换景 | t IMU 调试 | "
                     "i 状态 | h 帮助");
                 break;
@@ -685,6 +697,7 @@ void setup() {
     s_reset_reason = (int)rr;
 
     settings_load(s_cfg);
+    s_tank.set_cartoon(s_cfg.style != 0);
 
     if (!display_init()) {
         Serial.println("[fatal] 屏幕初始化失败");
@@ -729,7 +742,7 @@ void setup() {
     net_init();
 
     Serial.println("[sys] 就绪");
-    Serial.println("命令: 1-4 切页 | n/p 下/上一页 | f 撒食 | x 画面翻转 | s 声音 | +/- 音量 | v 音量查询 | w 搅水 | c 单击中间 | a/r 加/减鱼 | q 换水 | e 换景 | t IMU 调试 | i 状态 | h 帮助");
+    Serial.println("命令: 1-4 切页 | n/p 下/上一页 | f 撒食 | x 画面翻转 | k 切换画面风格 | s 声音 | +/- 音量 | v 音量查询 | w 搅水 | c 单击中间 | a/r 加/减鱼 | q 换水 | e 换景 | t IMU 调试 | i 状态 | h 帮助");
 }
 
 void loop() {

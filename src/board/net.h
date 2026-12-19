@@ -37,6 +37,7 @@ enum NetCmdId : uint8_t {
     NCMD_TRANSFORM_SET,
     NCMD_FISH_ADD,
     NCMD_FISH_RELEASE,
+    NCMD_STYLE_SET,
 };
 
 struct NetCmdMsg {
@@ -48,7 +49,7 @@ struct NetCmdMsg {
 // 网页控制台显示的状态（主循环写，网页读）
 struct ApiSnapshot {
     int page = 0, fish = 0, sat = 0, sat_low = 100, bright = 85, vol = 15, sound_on = 1,
-        transform = 0;
+        transform = 0, style = 1;
     int bat_pct = 0, charging = 0, bat_present = 0;
     float bat_v = 0;
     uint32_t uptime_s = 0;

@@ -10,7 +10,7 @@ namespace cfg {
 constexpr int kDefaultTransform = 0;
 
 // ---------------------------------------------------------------- 系统
-constexpr const char *kFwVersion = "1.1.0";
+constexpr const char *kFwVersion = "1.2.0";
 
 // 帧率上限
 constexpr int kFps = 30;
@@ -20,6 +20,10 @@ constexpr int kDefaultBrightness = 85;
 
 // 默认音量 0~100
 constexpr int kDefaultVolume = 15;
+
+// 鱼缸画面风格：0 = ASCII 字符画，1 = 卡通精灵（assets/cartoon）
+// 可在手机端控制台「画面风格」或串口 'k' 随时切换，自动存入 NVS
+constexpr int kDefaultStyle = 1;
 
 // ---------------------------------------------------------------- 倾斜切页
 // 把板子竖直立起来时，水平轴（左右方向）的重力分量约 0~1g。

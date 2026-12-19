@@ -19,11 +19,13 @@ void settings_load(Settings &s) {
     s.sound_on = p.getUChar("snd", 1) != 0;
     // 用新键名 rot（旧固件的 xf 默认值与现在不同，避免沿用旧值）
     s.transform = p.getUChar("rot", cfg::kDefaultTransform);
+    s.style = p.getUChar("style", cfg::kDefaultStyle);
     p.end();
 
     if (s.brightness < 5 || s.brightness > 100) s.brightness = cfg::kDefaultBrightness;
     if (s.volume > 100) s.volume = cfg::kDefaultVolume;
     if (s.transform > 3) s.transform = cfg::kDefaultTransform;
+    if (s.style > 1) s.style = cfg::kDefaultStyle;
 }
 
 void settings_save(const Settings &s) {
@@ -33,6 +35,7 @@ void settings_save(const Settings &s) {
     p.putUChar("vol4", s.volume);
     p.putUChar("snd", s.sound_on ? 1 : 0);
     p.putUChar("rot", s.transform);
+    p.putUChar("style", s.style);
     p.end();
 }
 

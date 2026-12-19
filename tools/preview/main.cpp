@@ -115,6 +115,78 @@ int main(int argc, char **argv) {
         return 0;
     }
 
+    if (!strcmp(scenario, "cartoon")) {
+        // 卡通风格：同 tank 场景
+        static tank::Tank tk;
+        tk.begin(12345);
+        tk.set_cartoon(true);
+        const float dt = 1.0f / 15.0f;
+        int dumped = 0;
+        auto maybe_dump = [&](int i) {
+            if (i == 0 || i == 24 || i == 60 || i == 75 || i == 100 || i == 150 || i == 200) {
+                tk.render(c);
+                dump_frame(prefix, dumped++);
+            }
+        };
+        for (int i = 0; i < 210; i++) {
+            if (i == 20) tk.feed_handful();
+            if (i == 70) tk.click_at_px(120, 110);
+            if (i == 110) tk.stir(1.0f);
+            if (i == 30) tk.cursor_px(110, 96, true, true);
+            if (i == 40) tk.clear_cursor();
+            tk.step(dt);
+            maybe_dump(i);
+        }
+        printf("wrote %d cartoon frames\n", dumped);
+        return 0;
+    }
+
+    if (!strcmp(scenario, "cartoonanim")) {
+        // 卡通风格连续动画帧：8 种代表品种 + 水草珊瑚螃蟹
+        static tank::Tank tk;
+        tk.begin(12345);
+        tk.set_cartoon(true);
+        tk.release_fish(-1, 2);
+        tk.add_fish(tank::SP_GREEN, 72);
+        tk.add_fish(tank::SP_ANGEL, 72);
+        tk.add_fish(tank::SP_WRASSE, 72);
+        tk.add_fish(tank::SP_GLIDER, 72);
+        tk.add_fish(tank::SP_JELLY, 72);
+        tk.add_fish(tank::SP_SEAHORSE, 72);
+        tk.add_fish(tank::SP_BUTTERFLY, 72);
+        const float dt = 1.0f / 15.0f;
+        const int total = 80;
+        for (int i = 0; i < total; i++) {
+            if (i == 12) tk.feed_handful();
+            if (i == 30) tk.cursor_px(110, 96, true, true);
+            if (i == 40) tk.clear_cursor();
+            if (i == 52) tk.click_at_px(120, 110);
+            tk.step(dt);
+            tk.render(c);
+            dump_frame(prefix, i);
+        }
+        printf("wrote %d cartoon anim frames\n", total);
+        return 0;
+    }
+
+    if (!strcmp(scenario, "cartoonfish")) {
+        // 卡通品种一览：每帧一批 8 条
+        static tank::Tank tk;
+        tk.begin(999);
+        tk.set_cartoon(true);
+        tk.release_fish(-1, 7);
+        static const int sps[8] = {tank::SP_PUFF, tank::SP_EMPEROR, tank::SP_VIOLET,
+                                   tank::SP_WRASSE, tank::SP_INDIGO, tank::SP_LILAC,
+                                   tank::SP_TETRA, tank::SP_MINNOW};
+        for (int i = 0; i < 7; i++) tk.add_fish(sps[i], 72);
+        const float dt = 1.0f / 15.0f;
+        for (int i = 0; i < 24; i++) tk.step(dt);
+        tk.render(c);
+        dump_frame(prefix, 0);
+        printf("wrote cartoon fish frame\n");
+        return 0;
+    }
+
     if (!strcmp(scenario, "pages")) {
         static tank::Tank tk;
         tk.begin(777);

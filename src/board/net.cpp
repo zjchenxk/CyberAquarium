@@ -444,6 +444,14 @@ nav button.on{color:var(--acc);background:rgba(40,190,175,.12)}
 <div class="hint" style="margin-top:8px">不放棱镜选「正常直看」；放上 30mm 棱镜通常选「上下翻转」。触摸坐标会自动跟随方向。</div>
 </div>
 <div class="card">
+<h3>画面风格 <small>鱼缸页显示</small></h3>
+<div class="seg" id="stSeg">
+<button class="btn" data-st="0">ASCII<br>字符画</button>
+<button class="btn" data-st="1">卡通<br>精灵</button>
+</div>
+<div class="hint" style="margin-top:8px">ASCII 字符画是经典细线风格；卡通精灵为彩色插画风格（摇头摆尾、水母脉动、螃蟹爬行）。切换立即生效并自动保存。</div>
+</div>
+<div class="card">
 <h3>屏幕页面 <small>当前：<b id="pgNow">—</b></small></h3>
 <div class="seg" id="pgSeg">
 <button class="btn" data-pg="0">🐟<br>鱼缸</button>
@@ -688,6 +696,8 @@ const tr=S.tr|0;
 $('prismChk').checked=tr===2;$('prismTg').className='toggle'+(tr===2?' on':'');
 document.querySelectorAll('#trSeg .btn').forEach(el=>el.classList.toggle('on',+el.dataset.tr===tr));
 $('prismDesc').textContent=['正常直看（不放棱镜）','左右镜像画面','上下翻转 · 适配 30mm 棱镜','旋转 180°'][tr]||'';
+const st=S.stl|0;
+document.querySelectorAll('#stSeg .btn').forEach(el=>el.classList.toggle('on',+el.dataset.st===st));
 $('pgNow').textContent=PAGE[S.page]||'—';
 document.querySelectorAll('#pgSeg .btn').forEach(el=>el.classList.toggle('on',+el.dataset.pg===S.page));
 // 网络
@@ -814,6 +824,9 @@ $('prismChk').onchange=e=>{const v=e.target.checked?2:0;api('tr',{v},v?'已开�
 document.querySelectorAll('#trSeg .btn').forEach(b=>{
 b.onclick=()=>{const v=+b.dataset.tr;api('tr',{v},'画面 · '+TR[v],{patch:{tr:v}});};
 });
+document.querySelectorAll('#stSeg .btn').forEach(b=>{
+b.onclick=()=>{const v=+b.dataset.st;api('style',{v},'画面风格 · '+(v?'卡通精灵':'ASCII 字符画'),{patch:{stl:v}});};
+});
 document.querySelectorAll('#pgSeg .btn').forEach(b=>{
 b.onclick=()=>{const v=+b.dataset.pg;api('page',{v},'切换页面 · '+PAGE[v],{patch:{page:v}});};
 });
@@ -902,6 +915,8 @@ void handle_api() {
         push_cmd(NCMD_SOUND_TOGGLE);
     } else if (cmd == "tr") {
         push_cmd(NCMD_TRANSFORM_SET, v & 3);
+    } else if (cmd == "style") {
+        push_cmd(NCMD_STYLE_SET, v ? 1 : 0);
     } else if (cmd == "transform") {
         push_cmd(NCMD_TRANSFORM_NEXT);
     } else if (cmd == "resetwifi") {
@@ -976,6 +991,8 @@ void handle_api() {
     j += sn.sound_on;
     j += ",\"tr\":";
     j += sn.transform;
+    j += ",\"stl\":";
+    j += sn.style;
     j += ",\"bat\":";
     j += sn.bat_pct;
     j += ",\"chg\":";
