@@ -2,6 +2,7 @@
 
 #include <Arduino.h>
 #include <DNSServer.h>
+#include <ESPmDNS.h>
 #include <HTTPClient.h>
 #include <Preferences.h>
 #include <WebServer.h>
@@ -16,6 +17,7 @@
 #include <cstring>
 
 #include "config.h"
+#include "core/ascii_tank.h"
 
 namespace {
 
@@ -80,10 +82,22 @@ const char *wx_text(int code) {
     return "多云";
 }
 
-void push_cmd(uint8_t cmd, int v = 0) {
+void push_cmd(uint8_t cmd, int v = 0, int v2 = 0) {
     if (!s_q) return;
-    NetCmdMsg m = {cmd, v};
+    NetCmdMsg m = {cmd, v, v2};
     xQueueSend(s_q, &m, 0);
+}
+
+String city_options() {
+    String opts;
+    for (const City &c : CITIES) {
+        opts += "<option";
+        if (!strcmp(c.name, s_city)) opts += " selected";
+        opts += ">";
+        opts += c.name;
+        opts += "</option>";
+    }
+    return opts;
 }
 
 // ---------------------------------------------------------------- 配网页面（AP 模式）
@@ -107,7 +121,8 @@ button{width:100%;margin-top:18px;padding:12px;font-size:17px;background:#1b6f5a
 </form><script>
 function scan(){fetch('/scan').then(r=>r.json()).then(l=>{const s=document.getElementById('net');
 if(!l.length){setTimeout(scan,800);return;}
-s.innerHTML='<option value="">— 选择网络 —</option>'+l.map(n=>`<option>${n}</option>`).join('');
+s.innerHTML='<option value="">— 选择网络 —</option>';
+l.forEach(n=>{const o=document.createElement('option');o.textContent=n.ssid;s.appendChild(o);});
 s.onchange=()=>{document.getElementById('ssid').value=''}})}
 scan();
 document.getElementById('ssid').oninput=e=>{if(e.target.value)document.getElementById('net').value=''};
@@ -115,43 +130,69 @@ document.getElementById('ssid').oninput=e=>{if(e.target.value)document.getElemen
 
 void handle_root() {
     String html = PROVISION_HTML;
-    String opts;
-    for (const City &c : CITIES) {
-        opts += "<option";
-        if (!strcmp(c.name, s_city)) opts += " selected";
-        opts += ">";
-        opts += c.name;
-        opts += "</option>";
-    }
-    html.replace("%CITIES%", opts);
+    html.replace("%CITIES%", city_options());
     s_web->send(200, "text/html", html);
 }
 
 void handle_scan() {
     const int n = WiFi.scanComplete();
-    String json = "[";
-    if (n == WIFI_SCAN_RUNNING || n == WIFI_SCAN_FAILED) {
-        json += "]";
-        s_web->send(200, "application/json", json);
+    if (n == WIFI_SCAN_RUNNING) {
+        s_web->send(200, "application/json", "[]");
         return;
     }
-    // 去重、去掉隐藏网络
-    String seen[16];
+    if (n == WIFI_SCAN_FAILED) {
+        WiFi.scanNetworks(true);
+        s_web->send(200, "application/json", "[]");
+        return;
+    }
+    // 去重（保留最强信号）、去掉隐藏网络，按信号从强到弱排序
+    struct NetItem {
+        String ssid;
+        int rssi;
+        bool sec;
+    };
+    NetItem items[16];
     int cnt = 0;
-    for (int i = 0; i < n && cnt < 14; i++) {
+    for (int i = 0; i < n && cnt < 16; i++) {
         const String ssid = WiFi.SSID(i);
         if (ssid.length() == 0) continue;
-        bool dup = false;
+        const int rssi = WiFi.RSSI(i);
+        const bool sec = WiFi.encryptionType(i) != WIFI_AUTH_OPEN;
+        int found = -1;
         for (int k = 0; k < cnt; k++)
-            if (seen[k] == ssid) dup = true;
-        if (dup) continue;
-        seen[cnt] = ssid;
-        String esc = ssid;
+            if (items[k].ssid == ssid) {
+                found = k;
+                break;
+            }
+        if (found >= 0) {
+            if (rssi > items[found].rssi) {
+                items[found].rssi = rssi;
+                items[found].sec = sec;
+            }
+            continue;
+        }
+        items[cnt].ssid = ssid;
+        items[cnt].rssi = rssi;
+        items[cnt].sec = sec;
+        cnt++;
+    }
+    for (int i = 1; i < cnt; i++) {
+        NetItem t = items[i];
+        int j = i - 1;
+        while (j >= 0 && items[j].rssi < t.rssi) {
+            items[j + 1] = items[j];
+            j--;
+        }
+        items[j + 1] = t;
+    }
+    String json = "[";
+    for (int i = 0; i < cnt; i++) {
+        if (i) json += ",";
+        String esc = items[i].ssid;
         esc.replace("\\", "\\\\");
         esc.replace("\"", "\\\"");
-        if (cnt) json += ",";
-        json += "\"" + esc + "\"";
-        cnt++;
+        json += "{\"ssid\":\"" + esc + "\",\"rssi\":" + String(items[i].rssi) +
+                ",\"sec\":" + (items[i].sec ? "1" : "0") + "}";
     }
     json += "]";
     WiFi.scanDelete();
@@ -163,17 +204,20 @@ void handle_save() {
     String ssid = s_web->arg("ssid");
     const String net = s_web->arg("net");
     if (ssid.length() == 0 && net.length()) ssid = net;
-    const String pass = s_web->arg("pass");
+    String pass = s_web->arg("pass");
     const String city = s_web->arg("city");
+    // 同名网络且密码留空：沿用已保存的密码（只改城市或重新提交时不用重输）
+    if (ssid.length() && pass.length() == 0 && ssid == String(s_ssid)) pass = String(s_pass);
 
     const char *ok_page =
-        "<!doctype html><meta charset='utf-8'><body style='background:#04141a;color:#c9fbf6;"
-        "font-family:sans-serif;text-align:center;padding-top:60px'><h2>✅ 已保存</h2>"
-        "<p>鱼缸正在重启并连接 WiFi…</p></body>";
+        "<!doctype html><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
+        "<body style='background:#04141a;color:#c9fbf6;font-family:sans-serif;text-align:center;padding-top:60px'>"
+        "<h2>✅ 已保存</h2><p>鱼缸正在重启并连接 WiFi…</p></body>";
     if (ssid.length() && ssid.length() < 33 && pass.length() < 65) {
         s_prefs.begin("net", false);
         s_prefs.putString("ssid", ssid);
         s_prefs.putString("pass", pass);
+        s_prefs.putUChar("boottry", 0);
         if (city.length() >= 2 && city.length() < 24) s_prefs.putString("city", city);
         s_prefs.end();
         s_web->send(200, "text/html", ok_page);
@@ -216,49 +260,610 @@ void start_ap() {
 
 // ---------------------------------------------------------------- 控制页面（STA 模式）
 
-const char CONTROL_HTML[] PROGMEM = R"HTML(<!doctype html><html><head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>赛博鱼缸</title><style>
-body{font-family:system-ui,sans-serif;background:#04141a;color:#c9fbf6;max-width:440px;margin:0 auto;padding:14px}
-h2{color:#63f7e8;margin:6px 0 10px;font-weight:600}
-.st{color:#5ea9ab;font-size:13px;line-height:1.7;margin-bottom:12px;white-space:pre-line}
-button{padding:11px 14px;margin:4px 6px 4px 0;font-size:15px;background:#0e3a40;color:#9ffcff;
-border:1px solid #2dbea8;border-radius:10px}
-button.g{background:#1b6f5a;color:#eafff9;border-color:#63f7e8}
-label{display:block;margin:14px 0 4px;color:#8fd6d2}
-input[type=range]{width:100%;accent-color:#2dbea8}
-.row{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
-.sec{margin-top:16px;padding-top:10px;border-top:1px solid #12383e}
+const char CONTROL_HTML[] PROGMEM = R"HTML(<!doctype html><html lang="zh-CN"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#04141a">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="赛博鱼缸">
+<title>赛博鱼缸 · 手机控制台</title>
+<style>
+:root{--card:rgba(10,42,50,.78);--line:rgba(60,220,200,.22);--acc:#3cf0dc;--txt:#dcfffa;--dim:#7ab3b5;--warn:#ffc15e;--bad:#ff6e6e;--ok:#5cf2a3;--mono:ui-monospace,Consolas,"Courier New",monospace}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html{background:radial-gradient(140% 70% at 50% -10%,#0c3c47 0%,#05191f 45%,#020a0e 100%) fixed;min-height:100%}
+body{margin:0 auto;max-width:520px;padding:0 14px calc(88px + env(safe-area-inset-bottom));color:var(--txt);font-family:system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;font-size:15px;line-height:1.45}
+header{position:sticky;top:0;z-index:30;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:12px 0 10px;background:linear-gradient(#04141af5,#04141ae0 72%,#04141a00);backdrop-filter:blur(6px)}
+.brand{font-size:19px;font-weight:800;letter-spacing:.4px;white-space:nowrap}
+.brand span{color:var(--acc);text-shadow:0 0 14px rgba(60,240,220,.45)}
+.pill{display:inline-flex;align-items:center;gap:6px;font-size:12px;padding:5px 10px;border-radius:999px;background:rgba(9,42,50,.92);border:1px solid var(--line);color:var(--dim);max-width:62%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
+.dot{flex:none;width:7px;height:7px;border-radius:50%;background:var(--bad);box-shadow:0 0 8px var(--bad)}
+.dot.on{background:var(--ok);box-shadow:0 0 8px var(--ok)}
+.tab{display:none}
+.tab.on{display:block;animation:fade .22s ease}
+@keyframes fade{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+.card{background:linear-gradient(160deg,rgba(13,50,60,.88),rgba(5,26,33,.9));border:1px solid var(--line);border-radius:16px;padding:14px;margin:12px 0;box-shadow:0 10px 26px rgba(0,0,0,.28)}
+.card h3{margin:0 0 12px;font-size:13px;font-weight:700;letter-spacing:1px;color:var(--acc);display:flex;align-items:center;justify-content:space-between;gap:8px}
+.card h3 small{font-weight:400;color:var(--dim);letter-spacing:0;font-size:12px}
+.hint{color:var(--dim);font-size:12px;line-height:1.6}
+.hint b{white-space:nowrap;color:#b8f3ee}
+.row{display:flex;align-items:center;gap:10px}
+.between{justify-content:space-between}
+.grow{flex:1;min-width:0}
+button{font:inherit;color:inherit;cursor:pointer;border:0;background:none;padding:0}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:42px;padding:8px 14px;border-radius:12px;background:rgba(18,66,74,.75);border:1px solid rgba(60,220,200,.3);color:#c8fffa;font-size:14px;font-weight:600;transition:transform .08s,background .15s,border-color .15s}
+.btn:active{transform:scale(.96)}
+.btn.primary{background:linear-gradient(135deg,#1fb8a3,#1a8d80);border-color:rgba(120,255,235,.55);color:#02191c;box-shadow:0 6px 18px rgba(30,200,180,.25)}
+.btn.danger{background:rgba(90,24,28,.6);border-color:rgba(255,110,110,.45);color:#ffc4c4}
+.btn.ghost{background:rgba(9,40,48,.5)}
+.btn:disabled{opacity:.4;pointer-events:none}
+.btn.wide{width:100%}
+.btn.sm{min-height:34px;padding:4px 10px;font-size:12px;border-radius:9px}
+.grp{display:flex;gap:8px;flex-wrap:wrap}
+.grp>.btn{flex:1 1 0;min-width:0;padding:8px 6px}
+.seg{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.seg .btn{padding:8px 2px;font-size:12px;min-height:48px;font-weight:500;line-height:1.3}
+.seg .btn.on{background:linear-gradient(135deg,#1d9d8d,#166e66);border-color:var(--acc);color:#fff;box-shadow:0 0 14px rgba(60,240,220,.25)}
+.bar{height:8px;border-radius:99px;background:rgba(120,180,180,.16);overflow:hidden}
+.bar i{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,#1fa896,#4cf3df);transition:width .35s ease}
+.bar.warn i{background:linear-gradient(90deg,#d98a22,#ffc15e)}
+.bar.bad i{background:linear-gradient(90deg,#c74040,#ff7b7b)}
+.statgrid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.stat{background:rgba(5,28,35,.65);border:1px solid rgba(60,220,200,.13);border-radius:12px;padding:9px 11px;min-width:0}
+.stat .k{font-size:11px;color:var(--dim);letter-spacing:.4px}
+.stat .v{font-size:15px;font-weight:650;margin-top:2px;word-break:break-all}
+.hero{display:flex;align-items:center;gap:14px}
+.hero .pct{font-size:34px;font-weight:800;line-height:1;font-variant-numeric:tabular-nums}
+.hero .pct small{font-size:15px;font-weight:600;color:var(--dim)}
+.spgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.sp{position:relative;display:flex;flex-direction:column;align-items:center;gap:3px;padding:9px 4px 7px;border-radius:12px;background:rgba(5,30,37,.72);border:1px solid rgba(60,220,200,.14);transition:border-color .15s,background .15s,transform .08s}
+.sp:active{transform:scale(.96)}
+.sp.sel{border-color:var(--acc);background:rgba(17,74,76,.72);box-shadow:0 0 0 1px rgba(60,240,220,.35),0 0 16px rgba(60,240,220,.18)}
+.sp .g{font-family:var(--mono);font-size:13px;font-weight:700;letter-spacing:-.3px;white-space:nowrap;min-height:18px;display:flex;align-items:center}
+.sp .n{font-size:12px;color:#c8f5f0}
+.sp .cnt{position:absolute;top:4px;right:5px;font-size:10px;padding:1px 5px;border-radius:99px;background:rgba(60,240,220,.16);color:var(--acc)}
+.sp .cnt.zero{display:none}
+.qty{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:12px;padding:8px 10px;border-radius:12px;background:rgba(4,22,28,.65);border:1px solid rgba(60,220,200,.14)}
+.step{display:flex;align-items:center;gap:2px}
+.step button{width:38px;height:38px;border-radius:10px;background:rgba(18,66,74,.8);border:1px solid rgba(60,220,200,.3);font-size:20px;line-height:1;color:var(--acc);font-weight:700}
+.step b{min-width:34px;text-align:center;font-size:19px;font-variant-numeric:tabular-nums}
+.invitem{padding:10px 0;border-top:1px dashed rgba(90,190,180,.16)}
+.invitem:first-child{border-top:0;padding-top:0}
+.invitem .g{font-family:var(--mono);font-size:13px;font-weight:700;width:64px;flex:none;letter-spacing:-.3px;white-space:nowrap}
+.invitem .info{flex:1;min-width:0}
+.invitem .nm{font-size:13px;display:flex;justify-content:space-between;gap:6px;align-items:baseline}
+.invitem .nm em{font-style:normal;color:var(--dim);font-size:11px;flex:none}
+.invitem .bar{margin-top:5px;height:5px}
+.tglabel{position:relative;display:block;width:46px;height:26px;flex:none}
+input[type=checkbox].tg{position:absolute;inset:0;opacity:0;width:100%;height:100%;margin:0;cursor:pointer;z-index:2}
+.toggle{position:absolute;inset:0;border-radius:99px;background:rgba(120,180,180,.22);border:1px solid rgba(60,220,200,.25);transition:background .18s;pointer-events:none}
+.toggle::after{content:"";position:absolute;top:2px;left:2px;width:20px;height:20px;border-radius:50%;background:#9fd8d4;transition:transform .18s,background .18s}
+.toggle.on{background:linear-gradient(135deg,#1fb8a3,#178a7d);border-color:rgba(120,255,235,.5)}
+.toggle.on::after{transform:translateX(20px);background:#02191c}
+.slwrap{display:flex;align-items:center;gap:10px;margin-top:6px}
+.slwrap .btn{min-height:38px;padding:0 12px;font-size:18px;font-weight:700;color:var(--acc);min-width:42px}
+input[type=range]{-webkit-appearance:none;appearance:none;flex:1;min-width:0;height:28px;background:transparent;margin:0}
+input[type=range]::-webkit-slider-runnable-track{height:8px;border-radius:99px;background:linear-gradient(90deg,var(--acc) var(--p,50%),rgba(120,180,180,.18) var(--p,50%))}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:22px;height:22px;border-radius:50%;background:#eafffb;border:3px solid var(--acc);margin-top:-7px;box-shadow:0 2px 8px rgba(0,0,0,.4)}
+input[type=range]::-moz-range-track{height:8px;border-radius:99px;background:rgba(120,180,180,.18)}
+input[type=range]::-moz-range-progress{height:8px;border-radius:99px;background:var(--acc)}
+input[type=range]::-moz-range-thumb{width:18px;height:18px;border-radius:50%;background:#eafffb;border:3px solid var(--acc)}
+.val{font-size:22px;font-weight:800;font-variant-numeric:tabular-nums;color:var(--acc);letter-spacing:0}
+input[type=text],input[type=password],select{width:100%;min-height:44px;padding:9px 11px;font-size:16px;border-radius:11px;border:1px solid rgba(60,220,200,.28);background:rgba(4,24,30,.85);color:var(--txt);outline:none}
+input:focus,select:focus{border-color:var(--acc)}
+label.f{display:block;font-size:12px;color:var(--dim);margin:12px 0 5px}
+.net{display:flex;align-items:center;gap:10px;width:100%;padding:9px 10px;margin-top:6px;border-radius:11px;background:rgba(5,30,37,.7);border:1px solid rgba(60,220,200,.12);text-align:left}
+.net.sel{border-color:var(--acc);background:rgba(17,74,76,.7)}
+.net .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px}
+.sig{display:inline-flex;align-items:flex-end;gap:2px;height:14px;flex:none}
+.sig i{width:3px;border-radius:1px;background:rgba(120,180,180,.22)}
+.sig i:nth-child(1){height:4px}.sig i:nth-child(2){height:7px}.sig i:nth-child(3){height:10px}.sig i:nth-child(4){height:14px}
+.sig.q1 i:nth-child(1),.sig.q2 i:nth-child(-n+2),.sig.q3 i:nth-child(-n+3),.sig.q4 i:nth-child(-n+4){background:var(--acc)}
+.lock{font-size:11px;color:var(--dim);flex:none}
+nav{position:fixed;left:50%;transform:translateX(-50%);bottom:0;width:100%;max-width:520px;z-index:40;display:grid;grid-template-columns:repeat(4,1fr);gap:4px;padding:8px 14px calc(8px + env(safe-area-inset-bottom));background:linear-gradient(#04141a00,#04141af2 35%,#04141a);backdrop-filter:blur(8px)}
+nav button{display:flex;flex-direction:column;align-items:center;gap:2px;padding:7px 0 5px;border-radius:12px;color:var(--dim);font-size:11px;font-weight:600;transition:color .15s,background .15s}
+nav button svg{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+nav button.on{color:var(--acc);background:rgba(40,190,175,.12)}
+#snack{position:fixed;left:50%;bottom:calc(86px + env(safe-area-inset-bottom));transform:translate(-50%,10px);z-index:60;padding:9px 16px;border-radius:99px;background:rgba(8,40,46,.96);border:1px solid var(--line);color:var(--txt);font-size:13px;opacity:0;pointer-events:none;transition:opacity .2s,transform .2s;max-width:86vw;text-align:center}
+#snack.on{opacity:1;transform:translate(-50%,0)}
+#snack.bad{border-color:rgba(255,110,110,.5);color:#ffc9c9}
+#ov{position:fixed;inset:0;z-index:80;display:none;align-items:center;justify-content:center;padding:24px;background:rgba(2,10,14,.88);backdrop-filter:blur(4px);text-align:center}
+#ov.on{display:flex}
+#ov .box{max-width:340px;padding:24px 20px;border-radius:18px;background:linear-gradient(160deg,#0c343e,#061c23);border:1px solid var(--line)}
+.spin{width:34px;height:34px;margin:0 auto 14px;border-radius:50%;border:3px solid rgba(60,240,220,.2);border-top-color:var(--acc);animation:sp .9s linear infinite}
+@keyframes sp{to{transform:rotate(360deg)}}
+#ov .box small{display:block;color:var(--dim);font-size:12px;margin-top:8px;line-height:1.7}
 </style></head><body>
-<h2>🐟 赛博鱼缸</h2><div class="st" id="st">连接中…</div>
-<div class="row"><button class="g" onclick="a('feed')">投喂一把</button><button onclick="a('stir')">搅水</button>
-<button onclick="a('clear')">换水</button><button onclick="a('rescape')">换景</button></div>
-<div class="row"><button onclick="a('prev')">◀ 上一页</button><button onclick="a('next')">下一页 ▶</button>
-<button onclick="a('page',0)">鱼缸</button><button onclick="a('page',1)">天气</button>
-<button onclick="a('page',2)">时间</button><button onclick="a('page',3)">电量</button></div>
-<div class="row"><button onclick="a('fishplus')">＋鱼</button><button onclick="a('fishminus')">－鱼</button>
-<button onclick="a('transform')">画面翻转</button><button onclick="a('sound')">声音 开/关</button></div>
-<label>亮度 <span id=bv></span></label><input id=br type=range min=10 max=100 step=5 oninput="s('bright',this.value)">
-<label>音量 <span id=vv></span></label><input id=vo type=range min=0 max=100 step=5 oninput="s('vol',this.value)">
-<div class="sec"><button onclick="if(confirm('清除已保存的 WiFi 并重启进入配网？'))a('resetwifi')">重新配网</button></div>
+<header>
+<div class="brand">🐟 <span>赛博鱼缸</span></div>
+<div class="pill"><i class="dot" id="hdot"></i><span id="hst">连接中…</span></div>
+</header>
+<main>
+<section id="tab-tank" class="tab on">
+<div class="card">
+<h3>鱼缸 <small><span id="tkCnt">-/-</span> 条</small></h3>
+<div class="row between" style="margin-bottom:8px"><span class="hint">平均饱食度</span><b id="tkSat" style="font-size:14px">--%</b></div>
+<div class="bar" id="tkSatBar"><i style="width:0%"></i></div>
+<div class="row between" style="margin-top:8px"><span class="hint" id="tkTip">—</span><span class="hint">最低 <b id="tkLow">--%</b></span></div>
+<div class="row between" style="margin-top:6px"><span class="hint">常驻居民</span><span class="hint"><b style="color:#ff9a5c;font-family:var(--mono)">(_^_)</b> 螃蟹 ×1</span></div>
+</div>
+<div class="card">
+<h3>喂食与互动</h3>
+<div class="grp">
+<button class="btn primary" data-act="feed">🍤 投喂一把</button>
+<button class="btn" data-act="stir">🌀 搅水</button>
+</div>
+<div class="grp" style="margin-top:8px">
+<button class="btn ghost" data-act="clear">💧 换水</button>
+<button class="btn ghost" data-act="rescape">🪸 换景</button>
+</div>
+</div>
+<div class="card">
+<h3>投放小鱼 <small>选择品种与数量</small></h3>
+<div class="spgrid" id="spgrid"></div>
+<div class="qty">
+<div><div class="hint">投放数量</div><div class="hint" id="qHint">剩余空间 — 条</div></div>
+<div class="step"><button id="qMinus">−</button><b id="qVal">1</b><button id="qPlus">＋</button></div>
+</div>
+<button class="btn primary wide" id="btnAdd" style="margin-top:10px">投放小鱼</button>
+</div>
+<div class="card">
+<h3>放生小鱼 <small id="invHint">至少保留 1 条鱼</small></h3>
+<div id="inv"></div>
+</div>
+</section>
+<section id="tab-ctl" class="tab">
+<div class="card">
+<h3>音量 <small><span id="volVal" class="val">--%</span></small></h3>
+<div class="slwrap">
+<button class="btn" id="volMinus">−</button>
+<input type="range" id="volSlider" min="0" max="100" step="5">
+<button class="btn" id="volPlus">＋</button>
+</div>
+<div class="row between" style="margin-top:12px">
+<div><b style="font-size:14px">声音</b><div class="hint">开启环境水声与音效</div></div>
+<label class="tglabel"><input type="checkbox" class="tg" id="sndChk"><i class="toggle" id="sndTg"></i></label>
+</div>
+</div>
+<div class="card">
+<h3>屏幕亮度 <small><span id="brVal" class="val">--%</span></small></h3>
+<div class="slwrap"><input type="range" id="brSlider" min="10" max="100" step="5"></div>
+<div class="hint" style="margin-top:6px">夜间 22:00–07:00 自动降至 55%</div>
+</div>
+<div class="card">
+<h3>棱镜模式 <small>30mm 分光棱镜</small></h3>
+<div class="row between">
+<div><b style="font-size:14px">开启棱镜模式</b><div class="hint" id="prismDesc">上下翻转画面，适配棱镜</div></div>
+<label class="tglabel"><input type="checkbox" class="tg" id="prismChk"><i class="toggle" id="prismTg"></i></label>
+</div>
+<div class="seg" id="trSeg" style="margin-top:12px">
+<button class="btn" data-tr="0">正常<br>直看</button>
+<button class="btn" data-tr="1">左右<br>镜像</button>
+<button class="btn" data-tr="2">上下<br>翻转</button>
+<button class="btn" data-tr="3">旋转<br>180°</button>
+</div>
+<div class="hint" style="margin-top:8px">不放棱镜选「正常直看」；放上 30mm 棱镜通常选「上下翻转」。触摸坐标会自动跟随方向。</div>
+</div>
+<div class="card">
+<h3>屏幕页面 <small>当前：<b id="pgNow">—</b></small></h3>
+<div class="seg" id="pgSeg">
+<button class="btn" data-pg="0">🐟<br>鱼缸</button>
+<button class="btn" data-pg="1">⛅<br>天气</button>
+<button class="btn" data-pg="2">🕒<br>时间</button>
+<button class="btn" data-pg="3">🔋<br>电量</button>
+</div>
+<div class="grp" style="margin-top:8px">
+<button class="btn ghost" data-act="prev">◀ 上一页</button>
+<button class="btn ghost" data-act="next">下一页 ▶</button>
+</div>
+</div>
+</section>
+<section id="tab-net" class="tab">
+<div class="card">
+<h3>当前网络 <small id="netMode">—</small></h3>
+<div class="row between">
+<div class="grow">
+<div style="font-size:16px;font-weight:700" id="netSsid">—</div>
+<div class="hint" id="netIp">IP —</div>
+</div>
+<div style="text-align:right">
+<span class="sig" id="netSig"><i></i><i></i><i></i><i></i></span>
+<div class="hint" id="netRssi">—</div>
+</div>
+</div>
+<div class="statgrid" style="margin-top:12px">
+<div class="stat"><div class="k">天气城市</div><div class="v" id="netCity">—</div></div>
+<div class="stat"><div class="k">局域网域名</div><div class="v" style="font-size:12px">cybertank.local</div></div>
+</div>
+</div>
+<div class="card">
+<h3>设置 WiFi <small>保存后自动重启</small></h3>
+<button class="btn wide" id="scanBtn">📡 扫描附近 WiFi</button>
+<div id="netlist"></div>
+<form id="wifiForm" autocomplete="off">
+<label class="f">WiFi 名称</label>
+<input type="text" id="wssid" placeholder="选择上方网络或手动输入" maxlength="32">
+<label class="f">WiFi 密码 <span id="wpassTip"></span></label>
+<input type="password" id="wpass" placeholder="WiFi 密码（开放网络留空）" maxlength="64">
+<label class="f">天气城市</label>
+<select id="wcity">%CITIES%</select>
+<button type="submit" class="btn primary wide" style="margin-top:14px">保存并连接</button>
+</form>
+<div class="hint" style="margin-top:10px">保存后鱼缸会重启并连接新网络；连不上会自动开启配网热点 <b>%APPREFIX%XXXX</b>。若更换了 WiFi，请让手机连到同一个 WiFi，再访问 <b>http://cybertank.local</b> 或鱼缸的新 IP。</div>
+</div>
+<div class="card">
+<h3>重新配网</h3>
+<div class="hint">清除已保存的 WiFi 并重启，鱼缸会开启配网热点 <b>%APPREFIX%XXXX</b>（密码 <b>%APPASS%</b>），手机连接该热点后打开 <b>http://192.168.4.1</b>。</div>
+<button class="btn danger wide" id="btnReset" style="margin-top:10px">清除 WiFi 并进入配网</button>
+</div>
+</section>
+<section id="tab-sys" class="tab">
+<div class="card">
+<h3>电源 <small id="sysBatTxt">—</small></h3>
+<div class="hero">
+<div class="pct"><span id="sysBatPct">--</span><small>%</small></div>
+<div class="grow">
+<div class="bar" id="sysBatBar"><i style="width:0%"></i></div>
+<div class="hint" style="margin-top:6px"><span id="sysBatV">—</span></div>
+</div>
+</div>
+</div>
+<div class="card">
+<h3>鱼缸状态</h3>
+<div class="statgrid">
+<div class="stat"><div class="k">小鱼数量</div><div class="v" id="sysFish">—</div></div>
+<div class="stat"><div class="k">平均饱食度</div><div class="v" id="sysSat">—</div></div>
+<div class="stat"><div class="k">最饿的一条</div><div class="v" id="sysLow">—</div></div>
+<div class="stat"><div class="k">屏幕当前页面</div><div class="v" id="sysPage">—</div></div>
+</div>
+</div>
+<div class="card">
+<h3>环境</h3>
+<div class="statgrid">
+<div class="stat"><div class="k">时间</div><div class="v" id="sysTime">—</div></div>
+<div class="stat"><div class="k">天气 · 城市</div><div class="v" id="sysWx">—</div></div>
+</div>
+</div>
+<div class="card">
+<h3>固件与硬件</h3>
+<div class="statgrid">
+<div class="stat"><div class="k">固件版本</div><div class="v" id="sysFw">—</div></div>
+<div class="stat"><div class="k">本次重启原因</div><div class="v" id="sysRr">—</div></div>
+<div class="stat"><div class="k">运行时间</div><div class="v" id="sysUp">—</div></div>
+<div class="stat"><div class="k">芯片</div><div class="v" id="sysChip">—</div></div>
+<div class="stat"><div class="k">空闲内存</div><div class="v" id="sysHeap">—</div></div>
+<div class="stat"><div class="k">PSRAM</div><div class="v" id="sysPsram">—</div></div>
+<div class="stat"><div class="k">Flash</div><div class="v" id="sysFlash">—</div></div>
+<div class="stat"><div class="k">MAC 地址</div><div class="v" style="font-size:12px" id="sysMac">—</div></div>
+</div>
+</div>
+</section>
+</main>
+<nav>
+<button data-tab="tank" class="on"><svg viewBox="0 0 24 24"><path d="M2 12c3-5 8-7 12-4l5-3v14l-5-3c-4 3-9 1-12-4z"/><circle cx="8" cy="11" r=".8" fill="currentColor" stroke="none"/></svg>鱼缸</button>
+<button data-tab="ctl"><svg viewBox="0 0 24 24"><path d="M4 7h9M18 7h2M4 17h2M11 17h9"/><circle cx="15.5" cy="7" r="2.3"/><circle cx="8.5" cy="17" r="2.3"/></svg>控制</button>
+<button data-tab="net"><svg viewBox="0 0 24 24"><path d="M2.5 9.5a15 15 0 0 1 19 0M5.5 13a10.5 10.5 0 0 1 13 0M8.8 16.3a5.5 5.5 0 0 1 6.4 0"/><circle cx="12" cy="19.5" r="1" fill="currentColor" stroke="none"/></svg>网络</button>
+<button data-tab="sys"><svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v2M15 2v2M9 20v2M15 20v2M2 9h2M2 15h2M20 9h2M20 15h2"/><circle cx="12" cy="12" r="2"/></svg>系统</button>
+</nav>
+<div id="snack"></div>
+<div id="ov"><div class="box"><div class="spin" id="ovspin"></div><div id="ovt">设备重启中…</div><small id="ovs"></small><button class="btn ghost sm" id="ovBtn" style="display:none;margin-top:14px">关闭</button></div></div>
 <script>
-let S={},timers={};
-const PAGE=['鱼缸','天气','时间','电量'],TR=['正常','左右镜像','上下翻转','旋转180°'];
-function ui(){
-st.textContent=`页面: ${PAGE[S.page]||S.page} ｜ 鱼: ${S.fish} 条 ｜ 饱食度: ${S.sat}%\n`
-+`电量: ${S.bat}% ${S.chg?'（充电中）':''} ｜ 时间: ${S.time||'未同步'}\n`
-+`天气: ${S.wx||'暂无'} ${S.city||''} ｜ 翻转: ${TR[S.tr]||S.tr} ｜ 声音: ${S.snd?'开':'关'}\n`
-+`IP: ${S.ip||'—'}`;
-bv.textContent=S.br+'%';br.value=S.br;vv.textContent=S.vo+'%';vo.value=S.vo;}
-function a(c,v){fetch('/api?cmd='+c+(v!==undefined?'&v='+v:'')).then(r=>r.json()).then(j=>{S=j;ui()})}
-function s(c,v){clearTimeout(timers[c]);timers[c]=setTimeout(()=>a(c,v),300)}
-fetch('/api').then(r=>r.json()).then(j=>{S=j;ui()});
-setInterval(()=>fetch('/api').then(r=>r.json()).then(j=>{S=j;ui()}),5000);
+const $=id=>document.getElementById(id);
+const SP=[
+{k:'green',n:'绿宝石',g:'><>',c:'#50c878'},
+{k:'dart',n:'蓝飞镖',g:">))'>",c:'#2aa8ff'},
+{k:'puff',n:'粉河豚',g:'oO0',c:'#ff7fc0'},
+{k:'emperor',n:'皇帝鱼',g:"><(('>",c:'#ffb800'},
+{k:'violet',n:'紫罗兰',g:'~~{o}',c:'#b06cff'},
+{k:'snapper',n:'红鲷',g:'><((o>',c:'#ff4a3c'},
+{k:'wrasse',n:'橙隆头',g:'><(((>`',c:'#ff8c1a'},
+{k:'glider',n:'青滑翔',g:"><(('>",c:'#18c9b8'},
+{k:'indigo',n:'靛蓝鱼',g:'}>{{{*>',c:'#8f7cff'},
+{k:'lilac',n:'紫丁香',g:'><((*>',c:'#c878ff'},
+{k:'tetra',n:'霓虹灯',g:">(')>",c:'#ff9ec8'},
+{k:'minnow',n:'黄金鲦',g:">'>",c:'#ffe14a'},
+{k:'jelly',n:'发光水母',g:'{~o~}',c:'#7df9ff'},
+{k:'angel',n:'热带神仙鱼',g:'><{o}>',c:'#ffd166'},
+{k:'lantern',n:'发光灯笼鱼',g:'*~o>',c:'#b8ff5c'},
+{k:'butterfly',n:'蝴蝶鱼',g:'><}o}>',c:'#ff80b5'},
+{k:'seahorse',n:'小海马',g:'~@>',c:'#ffb86b'}
+];
+const RAND=SP.length,PAGE=['鱼缸','天气','时间','电量'],TR=['正常直看','左右镜像','上下翻转','旋转180°'];
+const RR=['未知','上电启动','外部复位','软件重启','程序崩溃','中断看门狗','任务看门狗','看门狗','深睡唤醒','欠压复位','SDIO'];
+let S={},selSp=0,qty=1,hold={},ovActive=false,ssidInit=false,cityInit=false,scanning=false,ovTimer=null;
+function snack(msg,cls){const t=$('snack');t.textContent=msg;t.className='on'+(cls==='bad'?' bad':'');clearTimeout(t._h);t._h=setTimeout(()=>{t.className=''},1800);}
+function sigQ(r){return r>=-55?4:r>=-67?3:r>=-78?2:1;}
+function satCls(v){return v<25?'bad':v<50?'warn':'';}
+function fmtUp(s){s=Math.floor(s||0);const d=Math.floor(s/86400);s%=86400;const h=Math.floor(s/3600),m=Math.floor(s/60)%60,x=s%60;const p=n=>String(n).padStart(2,'0');return (d?d+'天 ':'')+p(h)+':'+p(m)+':'+p(x);}
+function setSlider(el,v,isHold){if(v==null)return;if(!isHold)el.value=v;const mn=+el.min,mx=+el.max;el.style.setProperty('--p',((el.value-mn)/(mx-mn)*100)+'%');}
+function buildSp(){
+const box=$('spgrid');
+SP.forEach((s,i)=>{
+const b=document.createElement('button');b.className='sp';b.type='button';b.dataset.i=i;
+const c=document.createElement('span');c.className='cnt zero';c.id='spc'+i;
+const g=document.createElement('span');g.className='g';g.textContent=s.g;g.style.color=s.c;
+const n=document.createElement('span');n.className='n';n.textContent=s.n;
+b.appendChild(c);b.appendChild(g);b.appendChild(n);
+b.onclick=()=>{selSp=i;render();};
+box.appendChild(b);
+});
+const b=document.createElement('button');b.className='sp';b.type='button';b.dataset.i=RAND;
+const g=document.createElement('span');g.className='g';g.style.color='#9fd8d4';g.textContent='✦ 随机';
+const n=document.createElement('span');n.className='n';n.textContent='惊喜鱼';
+b.appendChild(g);b.appendChild(n);
+b.onclick=()=>{selSp=RAND;render();};
+box.appendChild(b);
+}
+async function api(cmd,params,msg,opt){
+const p=Object.assign({cmd},params||{});
+const q=new URLSearchParams(p).toString();
+try{
+const r=await fetch('/api?'+q,{cache:'no-store'});
+if(!r.ok)throw new Error('http');
+S=await r.json();
+if(opt&&opt.patch)Object.assign(S,opt.patch);
+render();
+if(msg)snack(msg);
+clearTimeout(window._post);window._post=setTimeout(refresh,450);
+}catch(e){snack('请求失败，设备可能离线','bad');}
+}
+async function refresh(){
+if(ovActive)return;
+try{
+const r=await fetch('/api',{cache:'no-store'});
+if(!r.ok)throw new Error('http');
+S=await r.json();render();
+}catch(e){$('hdot').className='dot';$('hst').textContent='离线 / 重连中…';}
+}
+function renderInv(){
+const box=$('inv');box.innerHTML='';
+const counts=S.counts||[],fl=S.flist||[];
+let any=false;
+SP.forEach((s,i)=>{
+const c=counts[i]||0;if(!c)return;any=true;
+const sats=fl.filter(f=>f[0]===i).map(f=>f[1]);
+const avg=sats.length?Math.round(sats.reduce((a,b)=>a+b,0)/sats.length):0;
+const item=document.createElement('div');item.className='invitem';
+const row=document.createElement('div');row.className='row';
+const g=document.createElement('span');g.className='g';g.style.color=s.c;g.textContent=s.g;
+const info=document.createElement('div');info.className='info';
+const nm=document.createElement('div');nm.className='nm';
+const nl=document.createElement('span');nl.textContent=s.n+' ×'+c;
+const nr=document.createElement('em');nr.textContent='饱食 '+avg+'%';
+nm.appendChild(nl);nm.appendChild(nr);
+const bar=document.createElement('div');bar.className='bar '+satCls(avg);
+const bi=document.createElement('i');bi.style.width=Math.max(0,Math.min(100,avg))+'%';bar.appendChild(bi);
+info.appendChild(nm);info.appendChild(bar);
+row.appendChild(g);row.appendChild(info);item.appendChild(row);
+const act=document.createElement('div');act.className='grp';act.style.marginTop='7px';
+const b1=document.createElement('button');b1.className='btn sm';b1.textContent='放生 1 条';
+b1.onclick=()=>api('fishrelease',{v:i,n:1},'已放生 1 条 · '+s.n);
+const b2=document.createElement('button');b2.className='btn sm danger';b2.textContent='放生全部';
+b2.onclick=()=>{if(confirm('放生全部 '+c+' 条「'+s.n+'」？'))api('fishrelease',{v:i,n:c},'已放生 · '+s.n);};
+act.appendChild(b1);act.appendChild(b2);item.appendChild(act);
+box.appendChild(item);
+});
+if(!any){const d=document.createElement('div');d.className='hint';d.textContent='鱼缸里还没有鱼';box.appendChild(d);}
+const crab=document.createElement('div');crab.className='invitem';
+const crow=document.createElement('div');crow.className='row';
+const cg=document.createElement('span');cg.className='g';cg.style.color='#ff8a4a';cg.textContent='(_^_)';
+const cinfo=document.createElement('div');cinfo.className='info';
+const cnm=document.createElement('div');cnm.className='nm';
+const cnl=document.createElement('span');cnl.textContent='螃蟹 ×1';
+const cnr=document.createElement('em');cnr.textContent='常驻 · 不可放生';
+cnm.appendChild(cnl);cnm.appendChild(cnr);
+const chint=document.createElement('div');chint.className='hint';chint.textContent='底栖清道夫，偶尔会夹手';
+cinfo.appendChild(cnm);cinfo.appendChild(chint);
+crow.appendChild(cg);crow.appendChild(cinfo);crab.appendChild(crow);box.appendChild(crab);
+$('invHint').textContent=(S.fish>=7)?'鱼缸较挤，建议放生几条':'至少保留 1 条鱼';
+}
+function render(){
+if(!S||S.conn===undefined)return;
+const fish=S.fish||0,maxF=S.maxfish||8,sat=S.sat||0,low=(S.satlow==null?100:S.satlow);
+$('hdot').className='dot'+(S.conn?' on':'');
+$('hst').textContent=S.conn?('在线 · '+(S.ip||'')):(S.mode===1?'网络未连接':'未连接');
+// 鱼缸
+$('tkCnt').textContent=fish+' / '+maxF;
+$('tkSat').textContent=sat+'%';
+const sb=$('tkSatBar');sb.className='bar '+satCls(sat);sb.firstElementChild.style.width=Math.max(0,Math.min(100,sat))+'%';
+$('tkLow').textContent=low+'%';
+const hungry=(S.flist||[]).filter(f=>f[1]<40).length;
+let tip='状态良好';if(fish>=maxF)tip='鱼缸已满，可先放生一些';else if(hungry>0)tip=hungry+' 条鱼饿了，快投喂吧';else if(sat<50)tip='鱼儿有点饿，快投喂吧';else if(fish>5)tip='鱼群热闹，注意别太挤';
+$('tkTip').textContent=tip;
+const counts=S.counts||[];
+SP.forEach((s,i)=>{const el=$('spc'+i);const c=counts[i]||0;el.textContent=c;el.className='cnt'+(c?'':' zero');});
+document.querySelectorAll('#spgrid .sp').forEach(el=>{el.classList.toggle('sel',+el.dataset.i===selSp);});
+const rem=Math.max(0,maxF-fish);
+const qn=rem>0?Math.min(qty,rem):0;
+$('qVal').textContent=rem>0?qn:0;
+$('qHint').textContent=rem>0?('剩余空间 '+rem+' 条'):'鱼缸已满，先放生一些';
+$('btnAdd').disabled=rem<=0;
+const selName=selSp===RAND?'随机':SP[selSp].n;
+$('btnAdd').textContent=rem>0?('投放 '+qn+' 条 · '+selName):'鱼缸已满';
+renderInv();
+// 控制
+setSlider($('volSlider'),S.vo,hold.vol);$('volVal').textContent=(S.vo||0)+'%';
+setSlider($('brSlider'),S.br,hold.br);$('brVal').textContent=(S.br||0)+'%';
+$('sndChk').checked=!!S.snd;$('sndTg').className='toggle'+(S.snd?' on':'');
+const tr=S.tr|0;
+$('prismChk').checked=tr===2;$('prismTg').className='toggle'+(tr===2?' on':'');
+document.querySelectorAll('#trSeg .btn').forEach(el=>el.classList.toggle('on',+el.dataset.tr===tr));
+$('prismDesc').textContent=['正常直看（不放棱镜）','左右镜像画面','上下翻转 · 适配 30mm 棱镜','旋转 180°'][tr]||'';
+$('pgNow').textContent=PAGE[S.page]||'—';
+document.querySelectorAll('#pgSeg .btn').forEach(el=>el.classList.toggle('on',+el.dataset.pg===S.page));
+// 网络
+$('netSsid').textContent=S.ssid||'—';
+$('netIp').textContent='IP '+(S.ip||'—');
+const rssi=S.rssi||0,q=sigQ(rssi);
+$('netSig').className='sig'+(rssi?' q'+q:'');
+$('netRssi').textContent=rssi?(rssi+' dBm · '+['','弱','中','好','强'][q]):'—';
+$('netMode').textContent=S.conn?'STA 已连接':'未连接';
+$('netCity').textContent=S.city||'—';
+if(!ssidInit&&S.ssid){$('wssid').value=S.ssid;ssidInit=true;}
+if(!cityInit&&S.city){const sel=$('wcity');if([...sel.options].some(o=>o.value===S.city))sel.value=S.city;cityInit=true;}
+const same=S.ssid&&$('wssid').value.trim()===S.ssid;
+$('wpassTip').textContent=same?'（当前网络可留空）':'';
+$('wpass').placeholder=same?'留空保持当前密码':'WiFi 密码（开放网络留空）';
+// 系统
+$('sysBatPct').textContent=S.bat||0;
+const bb=$('sysBatBar');bb.className='bar '+((S.bat||0)<15?'bad':(S.bat||0)<35?'warn':'');bb.firstElementChild.style.width=Math.max(0,Math.min(100,S.bat||0))+'%';
+$('sysBatTxt').textContent=S.chg?'充电中':(S.batp?'电池供电':'外接电源');
+$('sysBatV').textContent=(S.batv?S.batv.toFixed(2)+' V':'—')+' · 鱼缸 '+fish+'/'+maxF+' 条';
+$('sysFish').textContent=fish+' / '+maxF+' 条';
+$('sysSat').textContent=sat+'%';
+$('sysLow').textContent=low+'%';
+$('sysPage').textContent=PAGE[S.page]||'—';
+$('sysTime').textContent=S.timeok?S.time:'未同步（'+(S.time||'--:--')+'）';
+$('sysWx').textContent=(S.wx||'暂无')+(S.city?' · '+S.city:'');
+$('sysFw').textContent='v'+(S.fw||'—');
+$('sysRr').textContent=RR[S.rr]||('#'+S.rr);
+$('sysUp').textContent=fmtUp(S.up);
+$('sysChip').textContent=(S.chip||'ESP32')+' @ '+(S.cpu||'')+'MHz';
+$('sysHeap').textContent=(S.heap!=null?S.heap+' KB':'—');
+$('sysPsram').textContent=(S.psram_total!=null?(S.psram_free+' / '+S.psram_total+' KB'):'—');
+$('sysFlash').textContent=S.flash?S.flash+' MB':'—';
+$('sysMac').textContent=S.mac||'—';
+}
+function showOv(title,sub,spin){
+ovActive=true;$('ov').className='on';
+$('ovspin').style.display=spin===false?'none':'block';
+$('ovt').textContent=title;$('ovs').innerHTML=sub||'';
+$('ovBtn').style.display='none';
+}
+function hideOv(){ovActive=false;$('ov').className='';clearInterval(ovTimer);}
+async function waitBack(tries){
+clearInterval(ovTimer);let n=0;
+ovTimer=setInterval(async()=>{
+n++;
+try{
+const r=await fetch('/api',{cache:'no-store'});
+if(r.ok){const j=await r.json();hideOv();S=j;render();snack('已重新连接');return;}
+}catch(e){}
+if(n>=tries){clearInterval(ovTimer);showOv('暂时无法连接鱼缸','若更换了 WiFi，鱼缸 IP 可能已变化：请让手机连接同一 WiFi，访问 <b>http://cybertank.local</b>，或重新配网（热点 %APPREFIX%XXXX）。',false);$('ovBtn').style.display='inline-flex';$('ovBtn').onclick=hideOv;}
+},2000);
+}
+function bindSlider(el,key,cmd,onVal){
+let t=null;
+const fire=()=>{t=null;api(cmd,{v:+el.value},null,{patch:{[key==='vol'?'vo':'br']:+el.value}});};
+el.addEventListener('pointerdown',()=>{hold[key]=true;});
+const rel=()=>{hold[key]=false;};
+el.addEventListener('pointerup',rel);el.addEventListener('pointercancel',rel);
+el.addEventListener('input',()=>{onVal(+el.value);clearTimeout(t);t=setTimeout(fire,220);});
+el.addEventListener('change',()=>{if(t){clearTimeout(t);fire();}});
+}
+async function doScan(){
+if(scanning)return;scanning=true;
+$('scanBtn').textContent='扫描中…';
+const list=$('netlist');list.innerHTML='<div class="hint" style="margin-top:8px">正在扫描附近 WiFi…</div>';
+for(let i=0;i<24;i++){
+try{
+const r=await fetch('/scan',{cache:'no-store'});
+const l=await r.json();
+if(l.length){renderNets(l);scanning=false;$('scanBtn').textContent='📡 重新扫描';return;}
+}catch(e){}
+await new Promise(x=>setTimeout(x,700));
+}
+scanning=false;$('scanBtn').textContent='📡 重新扫描';
+list.innerHTML='<div class="hint" style="margin-top:8px">没有扫描到网络，请重试或手动输入名称</div>';
+}
+function renderNets(l){
+const box=$('netlist');box.innerHTML='';
+l.forEach(n=>{
+const b=document.createElement('button');b.type='button';b.className='net';
+const q=sigQ(n.rssi);
+const sig=document.createElement('span');sig.className='sig q'+q;sig.innerHTML='<i></i><i></i><i></i><i></i>';
+const nm=document.createElement('span');nm.className='nm';nm.textContent=n.ssid;
+const lk=document.createElement('span');lk.className='lock';lk.textContent=n.sec?'🔒':'🔓';
+b.appendChild(sig);b.appendChild(nm);b.appendChild(lk);
+b.onclick=()=>{
+$('wssid').value=n.ssid;$('wpass').value='';$('wpass').focus();
+box.querySelectorAll('.net').forEach(x=>x.classList.remove('sel'));b.classList.add('sel');
+const same=S.ssid===n.ssid;$('wpassTip').textContent=same?'（当前网络可留空）':'';
+$('wpass').placeholder=same?'留空保持当前密码':'WiFi 密码（开放网络留空）';
+};
+box.appendChild(b);
+});
+}
+function initUI(){
+buildSp();
+document.querySelectorAll('[data-act]').forEach(b=>{
+b.onclick=()=>{
+const a=b.dataset.act;
+if(a==='feed')api('feed',{},'已投喂');
+else if(a==='stir')api('stir',{},'搅动水流');
+else if(a==='clear')api('clear',{},'换水完成');
+else if(a==='rescape')api('rescape',{},'换景完成');
+else if(a==='prev')api('prev',{},null,{patch:{}});
+else if(a==='next')api('next');
+};
+});
+$('qMinus').onclick=()=>{qty=Math.max(1,qty-1);render();};
+$('qPlus').onclick=()=>{qty=Math.min(8,qty+1);render();};
+$('btnAdd').onclick=()=>{
+const rem=Math.max(0,(S.maxfish||8)-(S.fish||0));
+if(rem<=0){snack('鱼缸已满，先放生一些','bad');return;}
+const n=Math.min(qty,rem);
+const sp=selSp===RAND?-1:selSp;
+api('fishadd',{v:sp,n},'已投放 '+n+' 条 · '+(sp<0?'随机':SP[sp].n));
+};
+$('volMinus').onclick=()=>{const v=Math.max(0,(S.vo||0)-5);api('vol',{v},null,{patch:{vo:v}});};
+$('volPlus').onclick=()=>{const v=Math.min(100,(S.vo||0)+5);api('vol',{v},null,{patch:{vo:v}});};
+bindSlider($('volSlider'),'vol','vol',v=>{$('volVal').textContent=v+'%';});
+bindSlider($('brSlider'),'br','bright',v=>{$('brVal').textContent=v+'%';});
+$('sndChk').onchange=e=>{const v=e.target.checked?1:0;api('snd',{v},v?'声音已打开':'声音已关闭',{patch:{snd:v}});};
+$('prismChk').onchange=e=>{const v=e.target.checked?2:0;api('tr',{v},v?'已开启棱镜模式':'已关闭棱镜模式',{patch:{tr:v}});};
+document.querySelectorAll('#trSeg .btn').forEach(b=>{
+b.onclick=()=>{const v=+b.dataset.tr;api('tr',{v},'画面 · '+TR[v],{patch:{tr:v}});};
+});
+document.querySelectorAll('#pgSeg .btn').forEach(b=>{
+b.onclick=()=>{const v=+b.dataset.pg;api('page',{v},'切换页面 · '+PAGE[v],{patch:{page:v}});};
+});
+document.querySelectorAll('nav button').forEach(b=>{
+b.onclick=()=>{
+document.querySelectorAll('nav button').forEach(x=>x.classList.toggle('on',x===b));
+document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('on',t.id==='tab-'+b.dataset.tab));
+try{localStorage.setItem('ca_tab',b.dataset.tab);}catch(e){}
+window.scrollTo(0,0);
+};
+});
+try{const lt=localStorage.getItem('ca_tab');const nb=document.querySelector('nav button[data-tab="'+lt+'"]');if(nb)nb.click();}catch(e){}
+$('scanBtn').onclick=doScan;
+$('wifiForm').onsubmit=async e=>{
+e.preventDefault();
+const ssid=$('wssid').value.trim();
+if(!ssid){snack('请填写 WiFi 名称','bad');return;}
+const body=new URLSearchParams({ssid,pass:$('wpass').value,city:$('wcity').value}).toString();
+showOv('正在保存并重启…','鱼缸会自动重连网络');
+try{await fetch('/save',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body});}catch(err){}
+showOv('鱼缸正在重启并连接 WiFi…','若更换了网络，请让手机连接同一 WiFi 后访问 <b>http://cybertank.local</b> 或鱼缸新 IP');
+waitBack(25);
+};
+$('btnReset').onclick=async()=>{
+if(!confirm('清除已保存的 WiFi 并重启进入配网模式？'))return;
+showOv('正在进入配网模式…','');
+try{await fetch('/api?cmd=resetwifi',{cache:'no-store'});}catch(e){}
+setTimeout(()=>{
+showOv('已进入配网模式','手机连接热点 <b>%APPREFIX%XXXX</b>（密码 <b>%APPASS%</b>），打开 <b>http://192.168.4.1</b> 重新配网。',false);
+$('ovBtn').style.display='inline-flex';$('ovBtn').onclick=hideOv;
+},2200);
+};
+refresh();
+setInterval(()=>{if(document.visibilityState==='visible')refresh();},2000);
+}
+initUI();
 </script></body></html>)HTML";
+
+void handle_control() {
+    String html = CONTROL_HTML;
+    html.replace("%CITIES%", city_options());
+    html.replace("%APPREFIX%", cfg::kApPrefix);
+    html.replace("%APPASS%", cfg::kApPass);
+    s_web->send(200, "text/html", html);
+}
 
 void handle_api() {
     const String cmd = s_web->arg("cmd");
     const int v = s_web->arg("v").toInt();
+    const int n = s_web->arg("n").toInt();
     if (cmd == "feed") {
         push_cmd(NCMD_FEED);
     } else if (cmd == "next") {
@@ -271,6 +876,16 @@ void handle_api() {
         push_cmd(NCMD_FISH_PLUS);
     } else if (cmd == "fishminus") {
         push_cmd(NCMD_FISH_MINUS);
+    } else if (cmd == "fishadd") {
+        const int sp = (v >= 0 && v < tank::SP_COUNT) ? v : -1;
+        int cnt = n > 0 ? n : 1;
+        if (cnt > tank::Tank::MAX_FISH) cnt = tank::Tank::MAX_FISH;
+        push_cmd(NCMD_FISH_ADD, sp, cnt);
+    } else if (cmd == "fishrelease") {
+        const int sp = (v >= 0 && v < tank::SP_COUNT) ? v : -1;
+        int cnt = n > 0 ? n : 1;
+        if (cnt > tank::Tank::MAX_FISH) cnt = tank::Tank::MAX_FISH;
+        push_cmd(NCMD_FISH_RELEASE, sp, cnt);
     } else if (cmd == "clear") {
         push_cmd(NCMD_CLEAR_WATER);
     } else if (cmd == "rescape") {
@@ -281,14 +896,19 @@ void handle_api() {
         push_cmd(NCMD_BRIGHT, v);
     } else if (cmd == "vol") {
         push_cmd(NCMD_VOL, v);
+    } else if (cmd == "snd") {
+        push_cmd(NCMD_SOUND_SET, v ? 1 : 0);
     } else if (cmd == "sound") {
         push_cmd(NCMD_SOUND_TOGGLE);
+    } else if (cmd == "tr") {
+        push_cmd(NCMD_TRANSFORM_SET, v & 3);
     } else if (cmd == "transform") {
         push_cmd(NCMD_TRANSFORM_NEXT);
     } else if (cmd == "resetwifi") {
         s_prefs.begin("net", false);
         s_prefs.remove("ssid");
         s_prefs.remove("pass");
+        s_prefs.putUChar("boottry", 0);
         s_prefs.end();
         s_web->send(200, "application/json", "{\"ok\":1}");
         delay(400);
@@ -304,9 +924,9 @@ void handle_api() {
     const bool wx_ok = s_st.wx_ok;
     const float wx_temp = s_st.wx_temp;
     const int wx_code = s_st.wx_code;
-    char wx_text_buf[16], city_buf[24], ip_buf[16];
+    const int rssi = s_st.rssi;
+    char wx_text_buf[16], ip_buf[16];
     strlcpy(wx_text_buf, s_st.wx_text, sizeof(wx_text_buf));
-    strlcpy(city_buf, s_st.city, sizeof(city_buf));
     strlcpy(ip_buf, s_st.ip, sizeof(ip_buf));
     portEXIT_CRITICAL(&s_mux);
 
@@ -316,28 +936,127 @@ void handle_api() {
         const tm *lt = localtime(&t);
         snprintf(tbuf, sizeof(tbuf), "%02d:%02d", lt->tm_hour, lt->tm_min);
     }
-    String wxstr = "";
+    String wxstr;
     if (wx_ok) {
         char wb[40];
         snprintf(wb, sizeof(wb), "%s %d°", wx_text_buf, (int)lroundf(wx_temp));
         wxstr = wb;
     }
-    char buf[320];
-    snprintf(buf, sizeof(buf),
-             "{\"page\":%d,\"fish\":%d,\"sat\":%d,\"br\":%d,\"vo\":%d,\"snd\":%d,\"tr\":%d,"
-             "\"bat\":%d,\"chg\":%d,\"time\":\"%s\",\"timeok\":%d,\"wx\":\"%s\",\"city\":\"%s\","
-             "\"ip\":\"%s\",\"mode\":%d,\"conn\":%d,\"wcode\":%d}",
-             sn.page, sn.fish, sn.sat, sn.bright, sn.vol, sn.sound_on, sn.transform, sn.bat_pct,
-             sn.charging, tbuf, time_ok ? 1 : 0, wxstr.c_str(), wx_ok ? city_buf : "", ip_buf,
-             mode, conn ? 1 : 0, wx_code);
-    s_web->send(200, "application/json", buf);
+    String ssid_esc = s_ssid;
+    ssid_esc.replace("\\", "\\\\");
+    ssid_esc.replace("\"", "\\\"");
+    String city_esc = s_city;
+    city_esc.replace("\\", "\\\\");
+    city_esc.replace("\"", "\\\"");
+
+    const uint64_t mac = ESP.getEfuseMac();
+    char mac_buf[18];
+    snprintf(mac_buf, sizeof(mac_buf), "%02X:%02X:%02X:%02X:%02X:%02X",
+             (unsigned)(mac & 0xFF), (unsigned)((mac >> 8) & 0xFF),
+             (unsigned)((mac >> 16) & 0xFF), (unsigned)((mac >> 24) & 0xFF),
+             (unsigned)((mac >> 32) & 0xFF), (unsigned)((mac >> 40) & 0xFF));
+
+    String j;
+    j.reserve(1100);
+    j += "{\"page\":";
+    j += sn.page;
+    j += ",\"fish\":";
+    j += sn.fish;
+    j += ",\"maxfish\":";
+    j += tank::Tank::MAX_FISH;
+    j += ",\"sat\":";
+    j += sn.sat;
+    j += ",\"satlow\":";
+    j += sn.sat_low;
+    j += ",\"br\":";
+    j += sn.bright;
+    j += ",\"vo\":";
+    j += sn.vol;
+    j += ",\"snd\":";
+    j += sn.sound_on;
+    j += ",\"tr\":";
+    j += sn.transform;
+    j += ",\"bat\":";
+    j += sn.bat_pct;
+    j += ",\"chg\":";
+    j += sn.charging;
+    j += ",\"batp\":";
+    j += sn.bat_present;
+    j += ",\"batv\":";
+    j += String(sn.bat_v > 0 ? sn.bat_v : 0.0f, 2);
+    j += ",\"up\":";
+    j += (unsigned long)sn.uptime_s;
+    j += ",\"heap\":";
+    j += (unsigned long)sn.heap_kb;
+    j += ",\"psram_free\":";
+    j += (unsigned long)sn.psram_free_kb;
+    j += ",\"psram_total\":";
+    j += (unsigned long)sn.psram_total_kb;
+    j += ",\"rr\":";
+    j += sn.reset_reason;
+    j += ",\"time\":\"";
+    j += tbuf;
+    j += "\",\"timeok\":";
+    j += time_ok ? 1 : 0;
+    j += ",\"wx\":\"";
+    j += wxstr;
+    j += "\",\"wxok\":";
+    j += wx_ok ? 1 : 0;
+    j += ",\"wcode\":";
+    j += wx_code;
+    j += ",\"city\":\"";
+    j += city_esc;
+    j += "\",\"ssid\":\"";
+    j += ssid_esc;
+    j += "\",\"ip\":\"";
+    j += ip_buf;
+    j += "\",\"rssi\":";
+    j += rssi;
+    j += ",\"mode\":";
+    j += mode;
+    j += ",\"conn\":";
+    j += conn ? 1 : 0;
+    j += ",\"fw\":\"";
+    j += cfg::kFwVersion;
+    j += "\",\"chip\":\"";
+    j += ESP.getChipModel();
+    j += "\",\"cpu\":";
+    j += (unsigned long)ESP.getCpuFreqMHz();
+    j += ",\"flash\":";
+    j += (unsigned)(ESP.getFlashChipSize() / (1024 * 1024));
+    j += ",\"mac\":\"";
+    j += mac_buf;
+    j += "\",\"flist\":[";
+    for (int i = 0; i < sn.fish && i < tank::Tank::MAX_FISH; i++) {
+        if (i) j += ",";
+        j += "[";
+        j += (int)sn.fish_sp[i];
+        j += ",";
+        j += (int)sn.fish_sat[i];
+        j += "]";
+    }
+    j += "],\"counts\":[";
+    for (int sp = 0; sp < tank::SP_COUNT; sp++) {
+        if (sp) j += ",";
+        int c = 0;
+        for (int i = 0; i < sn.fish && i < tank::Tank::MAX_FISH; i++)
+            if (sn.fish_sp[i] == sp) c++;
+        j += c;
+    }
+    j += "]}";
+    s_web->send(200, "application/json", j);
 }
 
 void start_sta_server() {
-    s_web->on("/", []() { s_web->send(200, "text/html", CONTROL_HTML); });
+    MDNS.begin("cybertank");  // 局域网可用 http://cybertank.local 访问
+    MDNS.addService("http", "tcp", 80);
+    s_web->on("/", handle_control);
     s_web->on("/api", handle_api);
+    s_web->on("/scan", handle_scan);
+    s_web->on("/save", HTTP_POST, handle_save);
     s_web->onNotFound([]() { s_web->send(404, "text/plain", "not found"); });
     s_web->begin();
+    WiFi.scanNetworks(true);  // 后台预扫描，配网页打开就快了
 }
 
 // ---------------------------------------------------------------- 天气

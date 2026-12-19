@@ -57,6 +57,7 @@ bool s_starve_done = false;
 NetStatus s_net;
 pages::SystemInfo s_info;
 uint32_t s_last_info_t = 0;
+int s_reset_reason = 0;
 
 // 电池
 float s_bat_v = -1;
@@ -253,9 +254,38 @@ void handle_ntp_sync() {
 
 // ---------------------------------------------------------------- 网络命令（来自网页）
 
+void publish_snapshot() {
+    ApiSnapshot sn;
+    sn.page = (int)s_page;
+    sn.fish = s_tank.fish_count();
+    sn.sat = (int)lroundf(s_tank.sat_avg());
+    sn.sat_low = (int)lroundf(s_tank.sat_low());
+    sn.bright = s_cfg.brightness;
+    sn.vol = s_cfg.volume;
+    sn.sound_on = s_cfg.sound_on ? 1 : 0;
+    sn.transform = s_transform;
+    sn.bat_pct = s_bat_pct;
+    sn.charging = s_charging ? 1 : 0;
+    sn.bat_present = s_bat_present ? 1 : 0;
+    sn.bat_v = s_bat_v;
+    sn.uptime_s = millis() / 1000;
+    sn.heap_kb = ESP.getFreeHeap() / 1024;
+    sn.psram_free_kb = ESP.getFreePsram() / 1024;
+    sn.psram_total_kb = ESP.getPsramSize() / 1024;
+    sn.reset_reason = s_reset_reason;
+    for (int i = 0; i < sn.fish && i < tank::Tank::MAX_FISH; i++) {
+        sn.fish_sp[i] = s_tank.fish_species(i);
+        float sat = s_tank.fish_satiety(i);
+        sn.fish_sat[i] = (uint8_t)(sat < 0 ? 0 : sat > 100 ? 100 : lroundf(sat));
+    }
+    net_set_snapshot(sn);
+}
+
 void handle_net_cmds() {
     NetCmdMsg m;
+    bool any = false;
     while (net_poll_cmd(m)) {
+        any = true;
         switch (m.cmd) {
             case NCMD_FEED:
                 s_tank.feed_handful();
@@ -278,6 +308,41 @@ void handle_net_cmds() {
             case NCMD_FISH_MINUS:
                 if (s_tank.remove_fish()) show_toast("已移除一条");
                 break;
+            case NCMD_FISH_ADD: {
+                const int sp = (m.v >= 0 && m.v < tank::SP_COUNT) ? m.v : -1;
+                const int cnt = m.v2 > 0 ? m.v2 : 1;
+                const int added = s_tank.add_fish_many(sp, cnt);
+                if (added > 0) {
+                    if (added == 1) {
+                        show_toast("新鱼加入");
+                    } else {
+                        char buf[32];
+                        snprintf(buf, sizeof(buf), "新鱼加入 ×%d", added);
+                        show_toast(buf);
+                    }
+                    sfx_bubble(2.5f);
+                    save_tank_now();
+                } else {
+                    show_toast("鱼缸已满");
+                }
+                break;
+            }
+            case NCMD_FISH_RELEASE: {
+                const int sp = (m.v >= 0 && m.v < tank::SP_COUNT) ? m.v : -1;
+                const int cnt = m.v2 > 0 ? m.v2 : 1;
+                const int gone = s_tank.release_fish(sp, cnt);
+                if (gone > 0) {
+                    if (gone == 1) {
+                        show_toast("已移除一条");
+                    } else {
+                        char buf[32];
+                        snprintf(buf, sizeof(buf), "已移除 ×%d", gone);
+                        show_toast(buf);
+                    }
+                    save_tank_now();
+                }
+                break;
+            }
             case NCMD_CLEAR_WATER:
                 s_tank.clear_water();
                 show_toast("换水完成");
@@ -310,6 +375,7 @@ void handle_net_cmds() {
             default: break;
         }
     }
+    if (any) publish_snapshot();
 }
 
 // ---------------------------------------------------------------- 触摸手势
@@ -616,6 +682,7 @@ void setup() {
         default: break;
     }
     Serial.printf("[sys] reset reason: %s (%d)\n", rrs, (int)rr);
+    s_reset_reason = (int)rr;
 
     settings_load(s_cfg);
 
@@ -769,21 +836,10 @@ void loop() {
         }
     }
 
-    // 网页控制台状态快照（1 秒一次）
-    if (now - last_snap > 1000) {
+    // 网页控制台状态快照
+    if (now - last_snap > 300) {
         last_snap = now;
-        ApiSnapshot sn;
-        sn.page = (int)s_page;
-        sn.fish = s_tank.fish_count();
-        sn.sat = (int)lroundf(s_tank.sat_avg());
-        sn.bright = s_cfg.brightness;
-        sn.vol = s_cfg.volume;
-        sn.sound_on = s_cfg.sound_on ? 1 : 0;
-        sn.transform = s_transform;
-        sn.bat_pct = s_bat_pct;
-        sn.charging = s_charging ? 1 : 0;
-        sn.bat_v = s_bat_v;
-        net_set_snapshot(sn);
+        publish_snapshot();
     }
 
     // 每 60 秒保存一次鱼缸存档

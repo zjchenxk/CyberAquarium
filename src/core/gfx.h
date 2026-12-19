@@ -51,6 +51,11 @@ void fill_ellipse_alpha(Canvas &c, int cx, int cy, int rx, int ry, uint16_t colo
 // 字符网格字形（GRID_FONT 的 code），x/y 为格子的左上角像素
 void grid_glyph(Canvas &c, int x, int y, uint8_t code, uint16_t color, uint8_t alpha = 255);
 void grid_glyph_add(Canvas &c, int x, int y, uint8_t code, uint16_t color, uint8_t alpha);
+// 按 scale256/256 倍率放大的网格字形（最近邻，笔画保持细线）
+void grid_glyph_scaled(Canvas &c, int x, int y, uint8_t code, uint16_t color,
+                       uint8_t alpha, int scale256);
+void grid_glyph_add_scaled(Canvas &c, int x, int y, uint8_t code, uint16_t color,
+                           uint8_t alpha, int scale256);
 
 // UTF-8 位图文字
 int utf8_next(const char *&s);

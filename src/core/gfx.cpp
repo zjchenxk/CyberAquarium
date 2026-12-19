@@ -297,6 +297,40 @@ void grid_glyph_add(Canvas &c, int x, int y, uint8_t code, uint16_t color, uint8
     }
 }
 
+template <bool Add>
+static void grid_glyph_scaled_impl(Canvas &c, int x, int y, uint8_t code, uint16_t color,
+                                   uint8_t alpha, int scale256) {
+    const uint16_t *rows = GRID_FONT[code];
+    for (int r = 0; r < 12; r++) {
+        uint16_t m = rows[r];
+        if (!m) continue;
+        const int yy0 = y + ((r * scale256) >> 8);
+        const int yy1 = y + (((r + 1) * scale256) >> 8);
+        for (int col = 0; col < 9; col++) {
+            if (!(m & (1 << col))) continue;
+            const int xx0 = x + ((col * scale256) >> 8);
+            const int xx1 = x + (((col + 1) * scale256) >> 8);
+            for (int yy = yy0; yy < yy1; yy++) {
+                if (yy < c.cy0 || yy >= c.cy1) continue;
+                for (int xx = xx0; xx < xx1; xx++) {
+                    if (Add) add_px(c, xx, yy, color, alpha);
+                    else blend_px(c, xx, yy, color, alpha);
+                }
+            }
+        }
+    }
+}
+
+void grid_glyph_scaled(Canvas &c, int x, int y, uint8_t code, uint16_t color, uint8_t alpha,
+                       int scale256) {
+    grid_glyph_scaled_impl<false>(c, x, y, code, color, alpha, scale256);
+}
+
+void grid_glyph_add_scaled(Canvas &c, int x, int y, uint8_t code, uint16_t color, uint8_t alpha,
+                           int scale256) {
+    grid_glyph_scaled_impl<true>(c, x, y, code, color, alpha, scale256);
+}
+
 // ---------------------------------------------------------------- 文字
 
 int utf8_next(const char *&s) {

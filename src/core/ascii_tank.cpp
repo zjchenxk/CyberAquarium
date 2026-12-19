@@ -40,6 +40,9 @@ constexpr int CRAB_W = 5;
 constexpr float CRAB_Y = SEABED_ROW - 2;
 constexpr float CRAB_MIN_X = 1.5f;
 constexpr float CRAB_MAX_X = COLS - 2.5f - CRAB_W;
+// 鱼体字形放大倍率（256=1x）：240 屏上默认 9x12 格鱼偏小，整体放大 1.5 倍
+constexpr int FISH_SCALE = 384;
+constexpr int FISH_Y_OFF = -((((12 * FISH_SCALE) >> 8) - CELL_H) / 2);
 // 鱼可活动的最上层（行坐标），贴近画面顶部
 constexpr float FISH_TOP = WATER_TOP + 0.6f;
 
@@ -93,13 +96,16 @@ const BodySizeDef &body_size(int len) {
 }
 
 // 一个 8 邻域 + 4 方向远端的光晕
-void glyph_glow(gfx::Canvas &c, int px, int py, uint8_t code, uint16_t color, int strength) {
+void glyph_glow(gfx::Canvas &c, int px, int py, uint8_t code, uint16_t color, int strength,
+                int scale256) {
     if (strength <= 0) return;
     static const int8_t d1[8][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}, {1, 1}, {1, -1}, {-1, 1}, {-1, -1}};
-    for (const auto &o : d1) gfx::grid_glyph_add(c, px + o[0], py + o[1], code, color, (uint8_t)strength);
+    for (const auto &o : d1)
+        gfx::grid_glyph_add_scaled(c, px + o[0], py + o[1], code, color, (uint8_t)strength, scale256);
     static const int8_t d2[4][2] = {{2, 0}, {-2, 0}, {0, 2}, {0, -2}};
     const uint8_t s2 = (uint8_t)(strength / 3);
-    for (const auto &o : d2) gfx::grid_glyph_add(c, px + o[0], py + o[1], code, color, s2);
+    for (const auto &o : d2)
+        gfx::grid_glyph_add_scaled(c, px + o[0], py + o[1], code, color, s2, scale256);
 }
 
 }  // namespace
@@ -120,6 +126,11 @@ const Tank::SpeciesDef &Tank::species_def(uint8_t sp) const {
         {"lilac", "><((*>", gfx::rgb(0xc878ff), 1.8f, 1.00f, ARCH_STILL},
         {"tetra", ">(')>", gfx::rgb(0xff9ec8), 2.3f, 0.90f, ARCH_CALM},
         {"minnow", ">'>", gfx::rgb(0xffe14a), 2.5f, 0.85f, ARCH_SHY},
+        {"jelly", "{~o~}", gfx::rgb(0x7df9ff), 1.1f, 0.80f, ARCH_STILL, 3.0f},
+        {"angel", "><{o}>", gfx::rgb(0xffd166), 1.8f, 1.00f, ARCH_CALM, 1.0f, gfx::rgb(0x3f7bff)},
+        {"lantern", "*~o>", gfx::rgb(0xb8ff5c), 2.4f, 0.90f, ARCH_SHY, 2.5f},
+        {"butterfly", "><}o}>", gfx::rgb(0xff80b5), 2.0f, 1.05f, ARCH_CALM},
+        {"seahorse", "~@>", gfx::rgb(0xffb86b), 1.3f, 0.95f, ARCH_STILL},
     };
     return defs[sp < SP_COUNT ? sp : SP_SNAPPER];
 }
@@ -127,13 +138,16 @@ const Tank::SpeciesDef &Tank::species_def(uint8_t sp) const {
 uint8_t Tank::archetype(uint8_t sp) {
     static const uint8_t arch[SP_COUNT] = {ARCH_CALM, ARCH_SHY, ARCH_STILL, ARCH_CALM,
                                           ARCH_CALM, ARCH_CLOWN, ARCH_CLOWN, ARCH_CLOWN,
-                                          ARCH_CALM, ARCH_STILL, ARCH_CALM, ARCH_SHY};
+                                          ARCH_CALM, ARCH_STILL, ARCH_CALM, ARCH_SHY,
+                                          ARCH_STILL, ARCH_CALM, ARCH_SHY, ARCH_CALM,
+                                          ARCH_STILL};
     return arch[sp < SP_COUNT ? sp : SP_SNAPPER];
 }
 
 const char *species_key(uint8_t sp) {
     static const char *keys[SP_COUNT] = {"green", "dart", "puff", "emperor", "violet", "snapper",
-                                         "wrasse", "glider", "indigo", "lilac", "tetra", "minnow"};
+                                         "wrasse", "glider", "indigo", "lilac", "tetra", "minnow",
+                                         "jelly", "angel", "lantern", "butterfly", "seahorse"};
     return keys[sp < SP_COUNT ? sp : 0];
 }
 
@@ -234,7 +248,8 @@ int Tank::glyph_advance(uint8_t ch) {
 
 float Tank::fish_span_px(const Fish &f) const {
     float total = 0;
-    for (int i = 0; i < f.body_len; i++) total += glyph_advance(draw_char(f, i));
+    for (int i = 0; i < f.body_len; i++)
+        total += (float)((glyph_advance(draw_char(f, i)) * FISH_SCALE) >> 8);
     return total;
 }
 
@@ -406,6 +421,43 @@ bool Tank::remove_fish() {
         }
     }
     return false;
+}
+
+int Tank::add_fish_many(int species, int count) {
+    if (count < 1) count = 1;
+    int added = 0;
+    for (int i = 0; i < count; i++) {
+        if (!add_fish(species)) break;
+        added++;
+    }
+    return added;
+}
+
+int Tank::release_fish(int species, int count) {
+    if (count < 1) count = 1;
+    int removed = 0;
+    for (int k = 0; k < count && fish_n_ > 1; k++) {
+        int idx = -1;
+        if (species >= 0 && species < SP_COUNT) {
+            for (int i = fish_n_ - 1; i >= 0; i--)
+                if (fish_[i].species == (uint8_t)species) {
+                    idx = i;
+                    break;
+                }
+        } else {
+            for (int i = fish_n_ - 1; i >= 0; i--)
+                if (fish_[i].species != SP_SNAPPER) {
+                    idx = i;
+                    break;
+                }
+        }
+        if (idx < 0) break;
+        for (int j = idx; j < fish_n_ - 1; j++) fish_[j] = fish_[j + 1];
+        fish_n_--;
+        petFish_ = -1;
+        removed++;
+    }
+    return removed;
 }
 
 void Tank::begin(uint32_t now_ms, const TankSave *save, float offline_starve) {
@@ -1530,11 +1582,10 @@ void Tank::eat(Fish &f, int pelletIdx) {
 }
 
 int Tank::fish_at_cell(float c, float r) const {
-    const int rr = (int)r;
     for (int i = 0; i < fish_n_; i++) {
         const Fish &f = fish_[i];
         const int c0 = lroundf(f.x);
-        if (lroundf(f.y) == rr && c >= c0 - 1 && c <= c0 + ceilf(f.span)) return i;
+        if (fabsf(f.y - r) <= 0.8f && c >= c0 - 1 && c <= c0 + ceilf(f.span)) return i;
     }
     return -1;
 }
@@ -1621,10 +1672,17 @@ void Tank::put(float c, float r, uint8_t ch, uint16_t color, bool outline) {
 }
 
 uint16_t Tank::fish_look_color(const Fish &f, int i, int len) const {
-    (void)i;
-    (void)len;
     // 参考实现：整条鱼统一本色，按深度层做亮度衰减
-    return gfx::scale565(f.color, (int)(f.depthK * 256.0f));
+    const SpeciesDef &sd = species_def(f.species);
+    uint16_t base = f.color;
+    const int bi = f.dir > 0 ? i : len - 1 - i;
+    if (sd.accent && bi > 0 && bi < len - 1 && (bi & 1) == 0) base = sd.accent;
+    float k = f.depthK;
+    if (sd.glow > 1.2f) {
+        if (k < 0.9f) k = 0.9f;
+        k *= 0.86f + 0.14f * sinf(t_ * 2.2f + f.seed);
+    }
+    return gfx::scale565(base, (int)(k * 256.0f));
 }
 
 uint16_t Tank::fish_char_color(const Fish &f, int i, int len) const {
@@ -1896,26 +1954,31 @@ void Tank::render_glow(gfx::Canvas &c) {
     for (int fi = 0; fi < fish_n_; fi++) {
         const Fish &f = fish_[fi];
         const int baseX = PAD_X + lroundf(f.x * CELL_W);
-        const int baseY = PAD_Y + lroundf(f.y * CELL_H);
+        const int baseY = PAD_Y + lroundf(f.y * CELL_H) + FISH_Y_OFF;
         const int len = f.body_len;
+        const SpeciesDef &sd = species_def(f.species);
         const float glowK = clampf(body_size(len).glowK, 0.6f, 1.05f);
         const float breath = f.glowT > 0 ? 1.0f : 0.0f;
-        int strength = (int)((24 + 12 * breath) * glowK);
+        float glow = sd.glow;
+        if (glow > 1.2f) glow *= 0.82f + 0.26f * sinf(t_ * 2.1f + f.seed);
+        int strength = (int)((24 + 12 * breath) * glowK * glow);
+        if (strength > 130) strength = 130;
         if (f.mode == MODE_SLEEP) strength = strength * 6 / 10;
         int cursor = 0;
         for (int i = 0; i < len; i++) {
             const uint8_t ch = draw_char(f, i);
             const GlyphInk &ik = glyph_ink(ch);
-            const int off = cursor - (ik.maxX >= ik.minX ? ik.minX : 0);
+            const int off = cursor - (ik.maxX >= ik.minX ? ((ik.minX * FISH_SCALE) >> 8) : 0);
             const uint16_t col = fish_char_color(f, i, len);
-            glyph_glow(c, baseX + off, baseY + fish_wave_px(f, i, len), ch, col, strength);
-            cursor += glyph_advance(ch);
+            glyph_glow(c, baseX + off, baseY + fish_wave_px(f, i, len), ch, col, strength,
+                       FISH_SCALE);
+            cursor += (glyph_advance(ch) * FISH_SCALE) >> 8;
         }
     }
     // 螃蟹：统一暖橙
     for (int i = 0; i < crabGlyph_n_; i++) {
         const CrabGlyph &g = crabGlyphs_[i];
-        glyph_glow(c, PAD_X + g.c * CELL_W, PAD_Y + g.r * CELL_H, g.ch, gfx::rgb(0xff8a4a), 36);
+        glyph_glow(c, PAD_X + g.c * CELL_W, PAD_Y + g.r * CELL_H, g.ch, gfx::rgb(0xff8a4a), 36, 256);
     }
 }
 
@@ -1941,25 +2004,25 @@ void Tank::render_grid(gfx::Canvas &c) {
     for (int fi = 0; fi < fish_n_; fi++) {
         const Fish &f = fish_[fi];
         const int baseX = PAD_X + lroundf(f.x * CELL_W);
-        const int baseY = PAD_Y + lroundf(f.y * CELL_H);
+        const int baseY = PAD_Y + lroundf(f.y * CELL_H) + FISH_Y_OFF;
         const int len = f.body_len;
         int cursor = 0;
         for (int i = 0; i < len; i++) {
             const uint8_t ch = draw_char(f, i);
             const GlyphInk &ik = glyph_ink(ch);
-            const int off = cursor - (ik.maxX >= ik.minX ? ik.minX : 0);
-            gfx::grid_glyph(c, baseX + off, baseY + fish_wave_px(f, i, len) + 1, ch,
-                            gfx::rgb(0x02080b), 110);
-            cursor += glyph_advance(ch);
+            const int off = cursor - (ik.maxX >= ik.minX ? ((ik.minX * FISH_SCALE) >> 8) : 0);
+            gfx::grid_glyph_scaled(c, baseX + off, baseY + fish_wave_px(f, i, len) + 1, ch,
+                                   gfx::rgb(0x02080b), 110, FISH_SCALE);
+            cursor += (glyph_advance(ch) * FISH_SCALE) >> 8;
         }
         cursor = 0;
         for (int i = 0; i < len; i++) {
             const uint8_t ch = draw_char(f, i);
             const GlyphInk &ik = glyph_ink(ch);
-            const int off = cursor - (ik.maxX >= ik.minX ? ik.minX : 0);
-            gfx::grid_glyph(c, baseX + off, baseY + fish_wave_px(f, i, len), ch,
-                            fish_char_color(f, i, len), 255);
-            cursor += glyph_advance(ch);
+            const int off = cursor - (ik.maxX >= ik.minX ? ((ik.minX * FISH_SCALE) >> 8) : 0);
+            gfx::grid_glyph_scaled(c, baseX + off, baseY + fish_wave_px(f, i, len), ch,
+                                   fish_char_color(f, i, len), 255, FISH_SCALE);
+            cursor += (glyph_advance(ch) * FISH_SCALE) >> 8;
         }
     }
 }

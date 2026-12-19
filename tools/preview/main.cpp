@@ -209,6 +209,23 @@ int main(int argc, char **argv) {
         return 0;
     }
 
+    if (!strcmp(scenario, "newfish")) {
+        static tank::Tank tk;
+        tk.begin(999);
+        tk.release_fish(-1, 7);
+        tk.add_fish(tank::SP_JELLY, 72);
+        tk.add_fish(tank::SP_ANGEL, 72);
+        tk.add_fish(tank::SP_LANTERN, 72);
+        tk.add_fish(tank::SP_BUTTERFLY, 72);
+        tk.add_fish(tank::SP_SEAHORSE, 72);
+        const float dt = 1.0f / 15.0f;
+        for (int i = 0; i < 30; i++) tk.step(dt);
+        tk.render(c);
+        dump_frame(prefix, 0);
+        printf("wrote newfish frame\n");
+        return 0;
+    }
+
     fprintf(stderr, "unknown scenario\n");
     return 1;
 }

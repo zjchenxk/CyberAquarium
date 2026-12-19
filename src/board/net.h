@@ -35,18 +35,27 @@ enum NetCmdId : uint8_t {
     NCMD_SOUND_SET,
     NCMD_TRANSFORM_NEXT,
     NCMD_TRANSFORM_SET,
+    NCMD_FISH_ADD,
+    NCMD_FISH_RELEASE,
 };
 
 struct NetCmdMsg {
     uint8_t cmd;
-    int v;
+    int v;   // 命令参数 1（页码 / 亮度 / 音量 / 品种等）
+    int v2;  // 命令参数 2（数量等）
 };
 
 // 网页控制台显示的状态（主循环写，网页读）
 struct ApiSnapshot {
-    int page = 0, fish = 0, sat = 0, bright = 85, vol = 60, sound_on = 1, transform = 2;
-    int bat_pct = 0, charging = 0;
+    int page = 0, fish = 0, sat = 0, sat_low = 100, bright = 85, vol = 15, sound_on = 1,
+        transform = 0;
+    int bat_pct = 0, charging = 0, bat_present = 0;
     float bat_v = 0;
+    uint32_t uptime_s = 0;
+    uint32_t heap_kb = 0, psram_free_kb = 0, psram_total_kb = 0;
+    int reset_reason = 0;
+    uint8_t fish_sp[8] = {0};
+    uint8_t fish_sat[8] = {0};
 };
 
 void net_init();

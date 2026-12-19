@@ -25,12 +25,13 @@ constexpr uint8_t CH_TIMES = 132;   // ×
 
 enum Species : uint8_t {
     SP_GREEN = 0, SP_DART, SP_PUFF, SP_EMPEROR, SP_VIOLET, SP_SNAPPER,
-    SP_WRASSE, SP_GLIDER, SP_INDIGO, SP_LILAC, SP_TETRA, SP_MINNOW, SP_COUNT
+    SP_WRASSE, SP_GLIDER, SP_INDIGO, SP_LILAC, SP_TETRA, SP_MINNOW,
+    SP_JELLY, SP_ANGEL, SP_LANTERN, SP_BUTTERFLY, SP_SEAHORSE, SP_COUNT
 };
 enum Paint : uint8_t { PAINT_CLOWN = 0, PAINT_DUO, PAINT_RAINBOW, PAINT_MONO };
 enum FishMode : uint8_t { MODE_CRUISE = 0, MODE_IDLE, MODE_BURST, MODE_SLEEP };
 
-const char *species_key(uint8_t sp);       // 参考 ASCII-Aquarium 的 12 种鱼形
+const char *species_key(uint8_t sp);       // 参考 ASCII-Aquarium 的鱼形 + 扩展品种
 int species_from_key(const char *s);
 const char *paint_key(uint8_t p);          // "clown" / "duo" / "rainbow" / "mono"
 int paint_from_key(const char *s);
@@ -97,7 +98,10 @@ public:
     void clear_cursor();
 
     // 管理（网页 / 按键）
+    static constexpr int MAX_FISH = 8;
     bool add_fish(int species = -1, float satiety = -1);
+    int add_fish_many(int species, int count);  // 返回实际加入条数
+    int release_fish(int species, int count);   // species<0 优先放生非红鲷；至少保留 1 条；返回实际放生条数
     bool remove_fish();
     void clear_water();
     void rescape();
@@ -127,6 +131,8 @@ private:
         uint16_t color;
         float base, greed;
         uint8_t arch;       // 行为原型：0 亲人 / 1 胆小 / 2 绕圈 / 3 温吞
+        float glow = 1.0f;  // 光晕倍率（>1.2 视为发光品种，会呼吸脉动）
+        uint16_t accent = 0; // 第二色（鳍/条纹点缀，0 不用）
     };
 
     struct Fish {

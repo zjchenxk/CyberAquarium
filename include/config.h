@@ -9,6 +9,9 @@ namespace cfg {
 // 通常需要改成 2（上下翻转）。用 PLUS 长按 / 网页 / 串口 'x' 循环切换，满意后自动存进 NVS。
 constexpr int kDefaultTransform = 0;
 
+// ---------------------------------------------------------------- 系统
+constexpr const char *kFwVersion = "1.1.0";
+
 // 帧率上限
 constexpr int kFps = 30;
 
