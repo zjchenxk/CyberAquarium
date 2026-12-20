@@ -9,6 +9,7 @@ namespace pages {
 
 enum PageId : uint8_t {
     PAGE_TANK = 0,
+    PAGE_STATUS,
     PAGE_WEATHER,
     PAGE_CLOCK,
     PAGE_BATTERY,
@@ -44,14 +45,18 @@ struct SystemInfo {
     int volume = 15;
     int brightness = 85;
     int style = 1;  // 0 = ASCII 字符画 / 1 = 卡通精灵
+    int status_fish = 0;  // 状态页当前查看的小鱼下标
 };
 
-const char *page_key(int page);   // "tank"/"weather"/"clock"/"battery"
+const char *page_key(int page);   // "tank"/"status"/"weather"/"clock"/"battery"
 const char *page_title(int page); // 中文标题
 
 // 电量页底部的音量滑块：命中判定与像素->音量(0~100)换算
 bool battery_volume_hit(int x, int y);
 uint8_t battery_volume_from_px(int x);
+
+// 状态页的 < / > 切换按钮：返回 -1（<）、+1（>）或 0（未命中）
+int status_btn_hit(int x, int y);
 
 void render_page(gfx::Canvas &c, PageId page, tank::Tank &tk, const SystemInfo &info, float t);
 // 切页过渡：旧页占 [0, split)，新页占 [split, W)，分界处一条亮线

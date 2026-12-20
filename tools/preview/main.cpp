@@ -191,45 +191,53 @@ int main(int argc, char **argv) {
         static tank::Tank tk;
         tk.begin(777);
         pages::SystemInfo info = fake_info();
-        // 4 页各一帧
+        // 各页各一帧
         for (int p = 0; p < pages::PAGE_COUNT; p++) {
             pages::render_page(c, (pages::PageId)p, tk, info, 12.3f);
             dump_frame(prefix, p);
         }
+        const int base = pages::PAGE_COUNT;
+        // 状态页：卡通风格下查看小丑鱼（品种名随风格切换）
+        pages::SystemInfo st = fake_info();
+        st.status_fish = 0;
+        tk.set_cartoon(true);
+        pages::render_page(c, pages::PAGE_STATUS, tk, st, 12.3f);
+        tk.set_cartoon(false);
+        dump_frame(prefix, base + 0);
         // 天气：无网络（配网提示）
         pages::SystemInfo off = fake_info();
         off.time_ok = false;
         off.wx_ok = false;
         off.net_mode = 0;
         pages::render_page(c, pages::PAGE_WEATHER, tk, off, 3.0f);
-        dump_frame(prefix, 4);
+        dump_frame(prefix, base + 1);
         // 电量：充电中 + 外接
         pages::SystemInfo chg = fake_info();
         chg.charging = true;
         chg.bat_pct = 42;
         chg.bat_v = 3.74f;
         pages::render_page(c, pages::PAGE_BATTERY, tk, chg, 5.0f);
-        dump_frame(prefix, 5);
+        dump_frame(prefix, base + 2);
         // 过渡中
         pages::render_page(c, pages::PAGE_TANK, tk, info, 1.0f);
         pages::render_page_wipe(c, pages::PAGE_TANK, pages::PAGE_WEATHER, 96, tk, info, 1.0f);
-        dump_frame(prefix, 6);
+        dump_frame(prefix, base + 3);
         // toast
         pages::render_page(c, pages::PAGE_TANK, tk, info, 1.0f);
         pages::render_toast(c, "画面翻转 · 上下", 125);
-        dump_frame(prefix, 7);
+        dump_frame(prefix, base + 4);
         // 时间：未同步
         pages::SystemInfo nt = fake_info();
         nt.time_ok = false;
         nt.net_mode = 1;
         pages::render_page(c, pages::PAGE_CLOCK, tk, nt, 1.0f);
-        dump_frame(prefix, 8);
+        dump_frame(prefix, base + 5);
         // 低电量告警
         pages::SystemInfo lo = fake_info();
         lo.bat_pct = 12;
         lo.bat_v = 3.42f;
         pages::render_page(c, pages::PAGE_BATTERY, tk, lo, 1.0f);
-        dump_frame(prefix, 9);
+        dump_frame(prefix, base + 6);
         // 雨雪图标
         pages::SystemInfo rn = fake_info();
         rn.wx_code = 63;
@@ -239,8 +247,8 @@ int main(int argc, char **argv) {
         rn.wx_wind = 23.4f;
         rn.city = "哈尔滨";
         pages::render_page(c, pages::PAGE_WEATHER, tk, rn, 1.0f);
-        dump_frame(prefix, 10);
-        printf("wrote 11 page frames\n");
+        dump_frame(prefix, base + 7);
+        printf("wrote %d page frames\n", base + 8);
         return 0;
     }
 

@@ -461,9 +461,10 @@ nav button.on{color:var(--acc);background:rgba(40,190,175,.12)}
 <h3>屏幕页面 <small>当前：<b id="pgNow">—</b></small></h3>
 <div class="seg" id="pgSeg">
 <button class="btn" data-pg="0">🐟<br>鱼缸</button>
-<button class="btn" data-pg="1">⛅<br>天气</button>
-<button class="btn" data-pg="2">🕒<br>时间</button>
-<button class="btn" data-pg="3">🔋<br>电量</button>
+<button class="btn" data-pg="1">📊<br>状态</button>
+<button class="btn" data-pg="2">⛅<br>天气</button>
+<button class="btn" data-pg="3">🕒<br>时间</button>
+<button class="btn" data-pg="4">🔋<br>电量</button>
 </div>
 <div class="grp" style="margin-top:8px">
 <button class="btn ghost" data-act="prev">◀ 上一页</button>
@@ -596,7 +597,7 @@ const CS=[
 {n:'海马',c:'#ffc46b',rep:16,mem:[16]}
 ];
 const CRAB={n:'螃蟹',ic:'(_^_)',c:'#ff8a4a',img:11};
-const RAND=-1,PAGE=['鱼缸','天气','时间','电量'],TR=['正常直看','左右镜像','上下翻转','旋转180°'];
+const RAND=-1,PAGE=['鱼缸','状态','天气','时间','电量'],TR=['正常直看','左右镜像','上下翻转','旋转180°'];
 const RR=['未知','上电启动','外部复位','软件重启','程序崩溃','中断看门狗','任务看门狗','看门狗','深睡唤醒','欠压复位','SDIO'];
 let S={},selSp=0,qty=1,hold={},ovActive=false,ssidInit=false,cityInit=false,scanning=false,ovTimer=null,spMode=null;
 function catList(cart){

@@ -31,6 +31,25 @@ constexpr uint32_t G_CYAN = 0x26838a, G_WARM = 0x6b4a18, G_GREEN = 0x1f6b52, G_A
 constexpr int kVolX0 = 118, kVolX1 = 216, kVolY = 216, kVolBH = 8;
 constexpr int kVolHitTop = 204;
 
+// 状态页的小鱼切换按钮（< 在左，> 在右）
+constexpr int kStBtnW = 46, kStBtnH = 46, kStBtnY = 160;
+constexpr int kStBtnLX = 10, kStBtnRX = W - 10 - kStBtnW;
+constexpr int kStHitTop = 132;  // 下半区整片左右半屏都可换鱼
+
+// 饱食度颜色分级：<15% 红 / <40% 琥珀 / 其余亮青
+void sat_colors(float sat, uint16_t &col, uint16_t &glow) {
+    if (sat < 15.0f) {
+        col = C(C_ALARM);
+        glow = C(G_ALARM);
+    } else if (sat < 40.0f) {
+        col = C(C_WARN);
+        glow = C(G_WARM);
+    } else {
+        col = C(C_BRIGHT);
+        glow = C(G_CYAN);
+    }
+}
+
 void draw_chrome(gfx::Canvas &c) {
     gfx::fill(c, C(C_OUTER));
     gfx::vgradient(c, 0, 0, W, H, C(C_BG_TOP), 255, C(C_BG_BOT), 255);
@@ -58,14 +77,7 @@ void draw_tank_hud(gfx::Canvas &c, const tank::Tank &tk) {
     snprintf(buf, sizeof(buf), "%d%%", (int)lroundf(avg));
 
     uint16_t valCol = C(C_BRIGHT), glowCol = C(G_CYAN);
-    const float low = tk.sat_low();
-    if (low < 15.0f) {
-        valCol = C(C_ALARM);
-        glowCol = C(G_ALARM);
-    } else if (low < 40.0f) {
-        valCol = C(C_WARN);
-        glowCol = C(G_WARM);
-    }
+    sat_colors(tk.sat_low(), valCol, glowCol);
 
     const int lx = kPadX;
     gfx::text_glow(c, FONT_UI, lx, kY, "SAT AVG", C(C_DIM), C(G_CYAN), 1, 1, false);
@@ -208,6 +220,65 @@ Art pick_art(int code, bool is_day) {
     }
     if (code >= 95) return Art{ART_THUNDER, 4, C(C_ACCENT)};
     return Art{ART_CLOUD, 3, C(0xcfe9ee)};
+}
+
+void draw_status_button(gfx::Canvas &c, int x, const char *label) {
+    const int y = kStBtnY;
+    gfx::blend_rect(c, x, y, kStBtnW, kStBtnH, C(0x04161b), 200);
+    gfx::round_rect_stroke(c, x, y, kStBtnW, kStBtnH, 10, C(C_FRAME_HI), 190);
+    gfx::text_glow(c, FONT_UI_L, x + kStBtnW / 2, y + (kStBtnH - FONT_UI_L.line_h) / 2, label,
+                   C(C_BRIGHT), C(G_CYAN), 0, 1, true);
+}
+
+void render_status(gfx::Canvas &c, const tank::Tank &tk, const SystemInfo &info, float t) {
+    (void)t;
+    draw_chrome(c);
+    draw_title(c, "状态", "STATUS");
+    draw_ticks(c, PAGE_STATUS);
+
+    float avg = tk.sat_avg();
+    if (avg < 0) avg = 0;
+    if (avg > 100) avg = 100;
+    uint16_t acol = C(C_BRIGHT), aglow = C(G_CYAN);
+    sat_colors(avg, acol, aglow);
+
+    char buf[48];
+    gfx::text_centered(c, FONT_UI, W / 2, 54, "平均饱食度", C(C_DIM), 255, 1);
+    snprintf(buf, sizeof(buf), "%d%%", (int)lroundf(avg));
+    gfx::text_glow(c, FONT_BIG, W / 2, 70, buf, acol, aglow, 0, 2, true);
+
+    gfx::hline(c, 22, 217, 132, C(C_FRAME), 100);
+
+    const int n = tk.fish_count();
+    if (n <= 0) {
+        gfx::text_centered(c, FONT_UI_L, W / 2, 164, "鱼缸里还没有鱼", C(C_DIM), 255, 1);
+        return;
+    }
+    int sel = info.status_fish;
+    if (sel < 0) sel = 0;
+    if (sel >= n) sel = n - 1;
+
+    float sat = tk.fish_satiety(sel);
+    if (sat < 0) sat = 0;
+    if (sat > 100) sat = 100;
+    uint16_t fcol = C(C_BRIGHT), fglow = C(G_CYAN);
+    sat_colors(sat, fcol, fglow);
+
+    gfx::text_centered(c, FONT_UI_L, W / 2, 138, tk.fish_name(sel), C(C_BRIGHT), 255, 1);
+    snprintf(buf, sizeof(buf), "%d%%", (int)lroundf(sat));
+    gfx::text_glow(c, FONT_UI_L, W / 2, 168, buf, fcol, fglow, 1, 1, true);
+
+    // 饱食度进度条
+    const int bx = 64, bw = 112, by = 202, bh = 6;
+    gfx::fill_rect(c, bx, by, bw, bh, C(0x0e3438));
+    const int fw = (int)lroundf(bw * sat / 100.0f);
+    if (fw > 0) gfx::fill_rect(c, bx, by, fw, bh, fcol);
+
+    snprintf(buf, sizeof(buf), "%d/%d", sel + 1, n);
+    gfx::text_centered(c, FONT_UI, W / 2, 212, buf, C(C_DIM), 255, 0);
+
+    draw_status_button(c, kStBtnLX, "<");
+    draw_status_button(c, kStBtnRX, ">");
 }
 
 void render_weather(gfx::Canvas &c, const SystemInfo &info, float t) {
@@ -389,6 +460,7 @@ void render_battery(gfx::Canvas &c, const SystemInfo &info, float t) {
 const char *page_key(int page) {
     switch (page) {
         case PAGE_TANK: return "tank";
+        case PAGE_STATUS: return "status";
         case PAGE_WEATHER: return "weather";
         case PAGE_CLOCK: return "clock";
         case PAGE_BATTERY: return "battery";
@@ -399,11 +471,17 @@ const char *page_key(int page) {
 const char *page_title(int page) {
     switch (page) {
         case PAGE_TANK: return "鱼缸";
+        case PAGE_STATUS: return "状态";
         case PAGE_WEATHER: return "天气";
         case PAGE_CLOCK: return "时间";
         case PAGE_BATTERY: return "电量";
         default: return "";
     }
+}
+
+int status_btn_hit(int x, int y) {
+    if (y < kStHitTop) return 0;
+    return x < W / 2 ? -1 : 1;
 }
 
 bool battery_volume_hit(int x, int y) {
@@ -424,6 +502,7 @@ void render_page(gfx::Canvas &c, PageId page, tank::Tank &tk, const SystemInfo &
             tk.render(c);
             draw_tank_hud(c, tk);
             break;
+        case PAGE_STATUS: render_status(c, tk, info, t); break;
         case PAGE_WEATHER: render_weather(c, info, t); break;
         case PAGE_CLOCK: render_clock(c, info, t); break;
         case PAGE_BATTERY: render_battery(c, info, t); break;

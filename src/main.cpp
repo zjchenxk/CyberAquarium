@@ -1,7 +1,7 @@
 // 赛博鱼缸 · 主程序
-// 双击棱镜喂食；左右倾斜切页（鱼缸 / 天气 / 时间 / 电量）；按住鱼缸可摸鱼逗螃蟹；
+// 双击棱镜喂食；左右倾斜切页（鱼缸 / 状态 / 天气 / 时间 / 电量）；按住鱼缸可摸鱼逗螃蟹；
 // PLUS 短按撒一把 / 长按切换棱镜画面方向；MINUS(BOOT) 短按下一页（循环）/ 长按声音开关；PWR 长按关机。
-// 触摸左右滑动切页；音量：电量页底部滑块拖动、电量页 PLUS 短按 +5%，或网页滑块、串口 +/-（步进 5%）。
+// 触摸左右滑动切页；状态页 < / > 按钮切换查看每条小鱼的饱食度；音量：电量页底部滑块拖动、电量页 PLUS 短按 +5%，或网页滑块、串口 +/-（步进 5%）。
 #include <Arduino.h>
 #include <esp_heap_caps.h>
 #include <esp_system.h>
@@ -242,6 +242,9 @@ void update_info(uint32_t now) {
     s_info.volume = s_cfg.volume;
     s_info.brightness = s_cfg.brightness;
     s_info.style = s_cfg.style;
+
+    const int n = s_tank.fish_count();
+    if (s_info.status_fish >= n || s_info.status_fish < 0) s_info.status_fish = n > 0 ? n - 1 : 0;
 }
 
 // NTP 首次同步后：按上次保存时间做离线饱食度扣减（离线速率 0.1）
@@ -396,6 +399,7 @@ struct TouchState {
     bool moved = false;
     bool cursorActive = false;
     bool volDrag = false;
+    bool statusBtn = false;
     int16_t x0 = 0, y0 = 0, x = 0, y = 0;
     uint32_t t0 = 0;
     // 等待判定为单击的第一次点击
@@ -404,9 +408,33 @@ struct TouchState {
     uint32_t pt = 0;
 } s_touch;
 
+// 帧间等待时高频采样到的按下事件，供下一帧处理，避免轻点落在两帧之间被漏掉
+struct TouchLatch {
+    bool have = false;
+    int16_t x = 0, y = 0;
+} s_touch_latch;
+
+void status_fish_step(int dir) {
+    const int n = s_tank.fish_count();
+    if (n <= 0) return;
+    int sel = s_info.status_fish + dir;
+    sel = ((sel % n) + n) % n;
+    s_info.status_fish = sel;
+    sfx_chime(dir > 0);
+}
+
 void handle_touch(uint32_t now) {
     int16_t rx = 0, ry = 0;
-    const bool pressed = touch_poll(&rx, &ry);
+    bool pressed = false;
+    if (s_touch_latch.have && !s_touch.down) {
+        pressed = true;
+        rx = s_touch_latch.x;
+        ry = s_touch_latch.y;
+        s_touch_latch.have = false;
+    } else {
+        s_touch_latch.have = false;
+        pressed = touch_poll(&rx, &ry);
+    }
     int lx = rx, ly = ry;
     if (pressed) gfx::transform_point(lx, ly, s_transform);
 
@@ -419,10 +447,18 @@ void handle_touch(uint32_t now) {
             s_touch.moved = false;
             s_touch.cursorActive = false;
             s_touch.volDrag = false;
+            s_touch.statusBtn = false;
             if (s_page == pages::PAGE_BATTERY && pages::battery_volume_hit(lx, ly)) {
                 s_touch.volDrag = true;
                 s_touch.pend = false;
                 volume_apply(pages::battery_volume_from_px(lx), false, false);
+            } else if (s_page == pages::PAGE_STATUS) {
+                const int h = pages::status_btn_hit(lx, ly);
+                if (h != 0) {
+                    s_touch.statusBtn = true;
+                    s_touch.pend = false;
+                    status_fish_step(h);
+                }
             }
         } else {
             s_touch.x = lx;
@@ -443,6 +479,10 @@ void handle_touch(uint32_t now) {
         if (s_touch.volDrag) {
             s_touch.volDrag = false;
             volume_apply(s_cfg.volume, true, true);
+            return;
+        }
+        if (s_touch.statusBtn) {
+            s_touch.statusBtn = false;
             return;
         }
         if (s_touch.cursorActive) {
@@ -629,9 +669,10 @@ void handle_serial() {
         const int ch = Serial.read();
         switch (ch) {
             case '1': goto_page(pages::PAGE_TANK, true, -1); break;
-            case '2': goto_page(pages::PAGE_WEATHER, true, +1); break;
-            case '3': goto_page(pages::PAGE_CLOCK, true, +1); break;
-            case '4': goto_page(pages::PAGE_BATTERY, true, +1); break;
+            case '2': goto_page(pages::PAGE_STATUS, true, +1); break;
+            case '3': goto_page(pages::PAGE_WEATHER, true, +1); break;
+            case '4': goto_page(pages::PAGE_CLOCK, true, +1); break;
+            case '5': goto_page(pages::PAGE_BATTERY, true, +1); break;
             case 'n': goto_page(s_page + 1, true, +1); break;
             case 'p': goto_page(s_page - 1, true, -1); break;
             case 'f':
@@ -663,7 +704,7 @@ void handle_serial() {
             case 'h':
             case '?':
                 Serial.println(
-                    "命令: 1-4 切页 | n/p 下/上一页 | f 撒食 | x 画面翻转 | k 切换画面风格 | s 声音 | +/- 音量 | "
+                    "命令: 1-5 切页 | n/p 下/上一页 | f 撒食 | x 画面翻转 | k 切换画面风格 | s 声音 | +/- 音量 | "
                     "v 音量查询 | w 搅水 | c 单击中间 | a/r 加/减鱼 | q 换水 | e 换景 | t IMU 调试 | "
                     "i 状态 | h 帮助");
                 break;
@@ -742,7 +783,7 @@ void setup() {
     net_init();
 
     Serial.println("[sys] 就绪");
-    Serial.println("命令: 1-4 切页 | n/p 下/上一页 | f 撒食 | x 画面翻转 | k 切换画面风格 | s 声音 | +/- 音量 | v 音量查询 | w 搅水 | c 单击中间 | a/r 加/减鱼 | q 换水 | e 换景 | t IMU 调试 | i 状态 | h 帮助");
+    Serial.println("命令: 1-5 切页 | n/p 下/上一页 | f 撒食 | x 画面翻转 | k 切换画面风格 | s 声音 | +/- 音量 | v 音量查询 | w 搅水 | c 单击中间 | a/r 加/减鱼 | q 换水 | e 换景 | t IMU 调试 | i 状态 | h 帮助");
 }
 
 void loop() {
@@ -875,12 +916,27 @@ void loop() {
         stat_t0 = now;
     }
 
-    // 帧率节拍
+    // 帧率节拍：等待期间高频轮询触摸，轻点立即唤醒下一帧处理
     static uint32_t next_frame = 0;
     const uint32_t frame_ms = 1000 / cfg::kFps;
     if (next_frame == 0) next_frame = now;
     next_frame += frame_ms;
-    const uint32_t t = millis();
-    if ((int32_t)(next_frame - t) > 0) delay(next_frame - t);
-    else next_frame = t;
+    for (;;) {
+        const uint32_t t = millis();
+        const int32_t left = (int32_t)(next_frame - t);
+        if (left <= 0) {
+            next_frame = t;
+            break;
+        }
+        if (!s_touch.down) {
+            int16_t tx = 0, ty = 0;
+            if (touch_poll(&tx, &ty)) {
+                s_touch_latch.have = true;
+                s_touch_latch.x = tx;
+                s_touch_latch.y = ty;
+                break;
+            }
+        }
+        if (left > 1) delay(1);
+    }
 }

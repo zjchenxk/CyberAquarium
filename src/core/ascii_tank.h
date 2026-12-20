@@ -116,6 +116,7 @@ public:
     float sat_avg() const;
     float sat_low() const;
     uint8_t fish_species(int i) const { return i >= 0 && i < fish_n_ ? fish_[i].species : 0; }
+    const char *fish_name(int i) const;  // 当前画面风格下的品种中文名
     uint8_t fish_paint(int i) const { (void)i; return 0; }
     float fish_satiety(int i) const { return i >= 0 && i < fish_n_ ? fish_[i].satiety : 0; }
     // 给状态页/串口用：这条鱼此刻是什么颜色（身份色，不含饥饿灰）

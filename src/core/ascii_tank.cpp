@@ -96,6 +96,16 @@ constexpr uint8_t kCartoonSprite[SP_COUNT] = {
     cartoon::SPR_SEAHORSE,      // seahorse 小海马
 };
 
+// 品种中文名：ASCII 字符画 17 种 / 卡通精灵 11 种（与卡通精灵下标一致）
+const char *const kSpeciesZh[SP_COUNT] = {
+    "绿宝石", "蓝飞镖", "粉河豚", "皇帝鱼", "紫罗兰", "红鲷",   "橙隆头", "青滑翔", "靛蓝鱼",
+    "紫丁香", "霓虹灯", "黄金鲦", "发光水母", "热带神仙鱼", "发光灯笼鱼", "蝴蝶鱼", "小海马",
+};
+const char *const kCartoonZh[cartoon::SPR_CRAB] = {
+    "小丑鱼", "斑马鱼", "天使鱼", "神仙鱼", "紫灯鱼", "蓝灯鱼",
+    "蝴蝶鱼", "金鱼", "魔鬼鱼", "水母", "海马",
+};
+
 struct BodySizeDef {
     float food_lo, food_hi;
     float sleepK, dropK, glowK, waterK;
@@ -301,6 +311,14 @@ float Tank::sat_low() const {
     for (int i = 0; i < fish_n_; i++)
         if (fish_[i].satiety < m) m = fish_[i].satiety;
     return m;
+}
+
+const char *Tank::fish_name(int i) const {
+    if (i < 0 || i >= fish_n_) return "";
+    const uint8_t sp = fish_[i].species < SP_COUNT ? fish_[i].species : 0;
+    if (!cartoon_) return kSpeciesZh[sp];
+    const uint8_t spr = kCartoonSprite[sp];
+    return kCartoonZh[spr < cartoon::SPR_CRAB ? spr : 0];
 }
 
 uint16_t Tank::fish_color(int i, int char_idx) const {
