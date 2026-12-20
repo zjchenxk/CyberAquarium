@@ -60,7 +60,7 @@
 
 1. **鱼缸**：两种风格可切换——ASCII 字符画（`><(((o>` 细线字符鱼、水草、沙床、螃蟹）或卡通精灵（同套行为逻辑，彩色插画动画、水草1~4与薄底沙）；顶部状态栏左侧显示 `SAT AVG xx%`（整缸平均饱食度，颜色跟最饿的鱼：正常亮青 / <40% 琥珀 / <15% 红），右侧显示 `鱼数/8`（容量上限 8 条）
 2. **状态**：上方大号显示整缸平均饱食度（颜色同样按 <40% 琥珀 / <15% 红分级）；下方显示当前小鱼的品种名、饱食度百分比、进度条与序号（`1/3`），左右两侧 `<` / `>` 按钮切换上一条 / 下一条小鱼（循环）；空缸时提示“鱼缸里还没有鱼”
-3. **天气**：2 倍放大的 ASCII 天气图标（晴/月/多云/阴/雾/雨/雪/雷）、大号温度、体感/湿度/风速、城市与更新时间；未配网时显示配网热点与密码提示
+3. **天气**：卡通精灵风格显示彩色卡通天气图标（晴/月/少云/少云夜/阴/雾/雨/雪/雷，64×64），ASCII 字符画风格保留 2 倍放大的 ASCII 图标；大号温度、体感/湿度/风速、城市与更新时间；未配网时显示配网热点与密码提示
 4. **时间**：大号 HH:MM、秒进度条、年月日星期、NTP 状态
 5. **电量**：大号百分比、分段电池条（充电时高光扫动）、充电中/电池供电/外接电源、电压、WiFi 信号、底部音量滑块（点/拖动或 PLUS 短按 +5%）
 6. **网络**：当前网络状态（已连接 / 正在连接网络… / 配网模式 / 网络已关闭，带状态灯）、WiFi 名称（配网模式显示配网热点）、IP 地址、信号强度柱与 dBm；配网模式底部提示热点密码
@@ -158,7 +158,8 @@ tools\pio.cmd device monitor             :: 串口日志
 ```bash
 g++ -O2 -std=gnu++17 -Iinclude -Isrc tools/preview/main.cpp \
     src/core/gfx.cpp src/core/ascii_tank.cpp src/core/cartoon.cpp src/core/cartoon_assets.cpp \
-    src/core/pages.cpp src/core/font_gen.c -o build/preview.exe
+    src/core/pages.cpp src/core/weather_icons.cpp src/core/weather_icons_assets.cpp \
+    src/core/font_gen.c -o build/preview.exe
 python tools/preview.py tank    # -> build/tank_sheet.png（ASCII 风格）
 python tools/preview.py pages   # -> build/pages_sheet.png（含配网/未对时/低电量/雨雪/网络配网等状态）
 python tools/preview.py wipe    # 切页过渡
@@ -172,6 +173,7 @@ python tools/preview.py anim    # 鱼缸动画 -> build/tank_anim.gif
 ```bash
 python tools/gen_font.py          # 需要 Pillow 与系统字体 msyhbd.ttc / consolab.ttf
 python tools/build_cartoon.py     # assets/cartoon/*.png -> 逐帧形变 + src/core/cartoon_assets.cpp + build/cartoon_preview/
+python tools/gen_weather_icons.py # 卡通天气图标 -> src/core/weather_icons_assets.cpp + build/weather_icons_preview.png
 python tools/gen_bubble_audio.py  # 需要 miniaudio；assets/water-bubbling.mp3 -> src/board/bubble_pcm.c
 ```
 
@@ -187,6 +189,8 @@ src/core/font_gen.{h,c}    自动生成字库（GRID_FONT 9x12 + FONT_UI/UI_L/TI
 src/core/ascii_tank.{h,cpp} 字符网格鱼缸引擎（行为 + 渲染，移植自参考仓库；同时负责卡通模式绘制）
 src/core/cartoon.{h,cpp}   卡通精灵绘制（32 色 + 3bit alpha，水平翻转/亮度/裁剪）
 src/core/cartoon_assets.cpp 脚本生成的卡通精灵帧数据（约 413 KB）
+src/core/weather_icons.{h,cpp} 卡通天气图标绘制（32 色 + 3bit alpha）
+src/core/weather_icons_assets.cpp 脚本生成的卡通天气图标数据（约 36 KB）
 src/core/pages.{h,cpp}     状态/天气/时间/电量/网络页、切页过渡、toast
 src/board/display.*        ST7789（GFX Library）+ 背光 PWM
 src/board/touch.*          CST816 触摸（SensorLib）
@@ -203,6 +207,7 @@ src/board/es8311/          ES8311 驱动
 src/main.cpp               主循环：手势/按键/倾斜状态机、渲染、推屏、存档
 tools/gen_font.py          字库生成脚本
 tools/build_cartoon.py     卡通素材形变动画 + 打包脚本
+tools/gen_weather_icons.py 卡通天气图标生成脚本
 tools/preview/ + preview.py 宿主机预览
 tools/pio.cmd              PlatformIO 包装脚本
 ```

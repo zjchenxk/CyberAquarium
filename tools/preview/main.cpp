@@ -250,6 +250,11 @@ int main(int argc, char **argv) {
         rn.city = "哈尔滨";
         pages::render_page(c, pages::PAGE_WEATHER, tk, rn, 1.0f);
         dump_frame(prefix, base + 7);
+        // 天气：ASCII 风格保留字符画图标
+        pages::SystemInfo aw = fake_info();
+        aw.style = 0;
+        pages::render_page(c, pages::PAGE_WEATHER, tk, aw, 1.0f);
+        dump_frame(prefix, base + 10);
         // 网络：配网模式
         pages::SystemInfo ap = fake_info();
         ap.net_mode = 0;

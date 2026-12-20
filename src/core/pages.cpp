@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "core/font_gen.h"
+#include "core/weather_icons.h"
 
 namespace pages {
 
@@ -222,6 +223,18 @@ Art pick_art(int code, bool is_day) {
     return Art{ART_CLOUD, 3, C(0xcfe9ee)};
 }
 
+uint8_t pick_wx_icon(int code, bool is_day) {
+    using namespace weather_icons;
+    if (code == 0) return is_day ? SUN : MOON;
+    if (code == 1 || code == 2) return is_day ? PARTLY_DAY : PARTLY_NIGHT;
+    if (code == 3) return CLOUD;
+    if (code == 45 || code == 48) return FOG;
+    if ((code >= 51 && code <= 67) || (code >= 80 && code <= 82)) return RAIN;
+    if ((code >= 71 && code <= 77) || code == 85 || code == 86) return SNOW;
+    if (code >= 95) return THUNDER;
+    return CLOUD;
+}
+
 void draw_status_button(gfx::Canvas &c, int x, const char *label) {
     const int y = kStBtnY;
     gfx::blend_rect(c, x, y, kStBtnW, kStBtnH, C(0x04161b), 200);
@@ -308,8 +321,12 @@ void render_weather(gfx::Canvas &c, const SystemInfo &info, float t) {
         return;
     }
 
-    const Art art = pick_art(info.wx_code, info.wx_is_day);
-    draw_art(c, art.rows, art.n, 20, 66, art.color);
+    if (info.style != 0) {
+        weather_icons::draw(c, pick_wx_icon(info.wx_code, info.wx_is_day), 57, 106);
+    } else {
+        const Art art = pick_art(info.wx_code, info.wx_is_day);
+        draw_art(c, art.rows, art.n, 20, 66, art.color);
+    }
 
     char buf[72];
     snprintf(buf, sizeof(buf), "%d°", (int)lroundf(info.wx_temp));

@@ -41,6 +41,10 @@ constexpr int kImuTiltSign = 1;
 constexpr int kDoubleTapMs = 320;   // 两次点击的最大间隔
 constexpr int kDoubleTapDistPx = 34; // 两次点击的最大位移（逻辑像素）
 constexpr int kTapMaxMs = 260;      // 单次点击的按下时长上限
+// 按下需连续保持的最短时间与允许的采样丢失间隔：滤掉分光棱镜压在电容屏上
+// 改变基线后 CST816 偶发的瞬态虚假触摸（否则会被当成点击凑成双击误喂食）
+constexpr int kTouchConfirmMs = 45;
+constexpr int kTouchConfirmGapMs = 8;
 
 // ---------------------------------------------------------------- 夜间
 constexpr int kNightStartHour = 22;

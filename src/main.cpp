@@ -424,11 +424,41 @@ void status_fish_step(int dir) {
     sfx_chime(dir > 0);
 }
 
+// 连续按住一小段时间才算有效按下：分光棱镜压在电容屏上会改变感应基线，
+// CST816 偶发报出极短的虚假触摸，不确认会被一帧采样当成点击甚至凑成双击喂食。
+bool touch_confirm(int16_t *x, int16_t *y) {
+    int16_t cx = 0, cy = 0;
+    if (!touch_poll(&cx, &cy)) return false;
+    const uint32_t t0 = millis();
+    uint32_t last_ok = t0;
+    while (millis() - t0 < (uint32_t)cfg::kTouchConfirmMs) {
+        delay(1);
+        int16_t tx = 0, ty = 0;
+        if (touch_poll(&tx, &ty)) {
+            cx = tx;
+            cy = ty;
+            last_ok = millis();
+        } else if (millis() - last_ok > (uint32_t)cfg::kTouchConfirmGapMs) {
+            Serial.printf("[touch] 忽略瞬态误触（%lums）\n", (unsigned long)(last_ok - t0));
+            return false;
+        }
+    }
+    if (millis() - last_ok > (uint32_t)cfg::kTouchConfirmGapMs) {
+        Serial.printf("[touch] 忽略瞬态误触（%lums）\n", (unsigned long)(last_ok - t0));
+        return false;
+    }
+    *x = cx;
+    *y = cy;
+    return true;
+}
+
 void handle_touch(uint32_t now) {
     int16_t rx = 0, ry = 0;
     bool pressed = false;
+    bool confirmed = false;
     if (s_touch_latch.have && !s_touch.down) {
         pressed = true;
+        confirmed = true;
         rx = s_touch_latch.x;
         ry = s_touch_latch.y;
         s_touch_latch.have = false;
@@ -436,6 +466,7 @@ void handle_touch(uint32_t now) {
         s_touch_latch.have = false;
         pressed = touch_poll(&rx, &ry);
     }
+    if (pressed && !s_touch.down && !confirmed && !touch_confirm(&rx, &ry)) pressed = false;
     int lx = rx, ly = ry;
     if (pressed) gfx::transform_point(lx, ly, s_transform);
 
@@ -932,7 +963,7 @@ void loop() {
         }
         if (!s_touch.down) {
             int16_t tx = 0, ty = 0;
-            if (touch_poll(&tx, &ty)) {
+            if (touch_poll(&tx, &ty) && touch_confirm(&tx, &ty)) {
                 s_touch_latch.have = true;
                 s_touch_latch.x = tx;
                 s_touch_latch.y = ty;
