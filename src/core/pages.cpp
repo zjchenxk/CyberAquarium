@@ -46,6 +46,43 @@ void draw_title(gfx::Canvas &c, const char *zh, const char *en) {
     gfx::fill_rect(c, 217, 49, 2, 4, C(C_FRAME_HI));
 }
 
+// 鱼缸页顶部状态：左侧 SAT AVG xx%（颜色跟最饿的鱼），右侧 鱼数/容量
+void draw_tank_hud(gfx::Canvas &c, const tank::Tank &tk) {
+    constexpr int kY = 0;   // 16px 字体墨迹高 12px，落在顶部留白内（y≈3..15）
+    constexpr int kPadX = 12;
+
+    char buf[24];
+    float avg = tk.sat_avg();
+    if (avg < 0) avg = 0;
+    if (avg > 100) avg = 100;
+    snprintf(buf, sizeof(buf), "%d%%", (int)lroundf(avg));
+
+    uint16_t valCol = C(C_BRIGHT), glowCol = C(G_CYAN);
+    const float low = tk.sat_low();
+    if (low < 15.0f) {
+        valCol = C(C_ALARM);
+        glowCol = C(G_ALARM);
+    } else if (low < 40.0f) {
+        valCol = C(C_WARN);
+        glowCol = C(G_WARM);
+    }
+
+    const int lx = kPadX;
+    gfx::text_glow(c, FONT_UI, lx, kY, "SAT AVG", C(C_DIM), C(G_CYAN), 1, 1, false);
+    const int vx = lx + gfx::text_width(FONT_UI, "SAT AVG", 1) + 6;
+    gfx::text_glow(c, FONT_UI, vx, kY, buf, valCol, glowCol, 1, 1, false);
+
+    char cap[8];
+    snprintf(buf, sizeof(buf), "%d", tk.fish_count());
+    snprintf(cap, sizeof(cap), "/%d", tank::Tank::MAX_FISH);
+    const int capW = gfx::text_width(FONT_UI, cap, 1);
+    const int cntW = gfx::text_width(FONT_UI, buf, 1);
+    const int rx = W - kPadX;
+    gfx::text_glow(c, FONT_UI, rx - capW - cntW - 1, kY, buf, C(C_BRIGHT), C(G_CYAN), 1, 1,
+                   false);
+    gfx::text_glow(c, FONT_UI, rx - capW, kY, cap, C(C_DIM), C(G_CYAN), 1, 1, false);
+}
+
 void draw_ticks(gfx::Canvas &c, int page) {
     const int n = PAGE_COUNT, tw = 14, gap = 5;
     const int total = n * tw + (n - 1) * gap;
@@ -383,7 +420,10 @@ uint8_t battery_volume_from_px(int x) {
 
 void render_page(gfx::Canvas &c, PageId page, tank::Tank &tk, const SystemInfo &info, float t) {
     switch (page) {
-        case PAGE_TANK: tk.render(c); break;
+        case PAGE_TANK:
+            tk.render(c);
+            draw_tank_hud(c, tk);
+            break;
         case PAGE_WEATHER: render_weather(c, info, t); break;
         case PAGE_CLOCK: render_clock(c, info, t); break;
         case PAGE_BATTERY: render_battery(c, info, t); break;
