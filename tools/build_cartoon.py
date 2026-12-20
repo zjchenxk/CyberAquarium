@@ -12,7 +12,6 @@
   jelly     伞盖一缩一张 + 触手成排舞动（行波 + 二次摆动 + 扇形开合）
   crab      左右腿交替抬起 + 钳子开合 + 身体摇摆
   plant     叶片随水流左右摇摆（根部不动）
-  coral     静态 1 帧
 
 打包格式：每像素 1 字节 = (5bit 调色板下标 << 3) | 3bit alpha，每张图 32 色调色板。
 """
@@ -34,21 +33,24 @@ NCOLORS = 32
 
 # 文件名 -> (枚举名, 动画类型, 是否左右翻转成朝右, 目标尺寸)
 ASSETS = {
-    "天使鱼.png": ("ORANGE_ANGEL", "fish", True,  {"w": 49}),
+    "黄天使.png": ("YELLOW_ANGEL", "fish", True,  {"w": 49}),
+    "蓝天使.png": ("BLUE_ANGEL",   "fish", True,  {"w": 45}),
+    "青天使.png": ("CYAN_ANGEL",   "fish", True,  {"w": 44}),
     "小丑鱼.png": ("CLOWN",        "fish", False, {"w": 46}),
     "斑马鱼.png": ("ZEBRA",        "fish", True,  {"w": 46}),
     "神仙鱼.png": ("ANGELFISH",    "fish", True,  {"h": 45}),
     "紫灯鱼.png": ("PURPLE_TETRA", "fish", True,  {"w": 52}),
     "蓝灯鱼.png": ("BLUE_TETRA",   "fish", True,  {"w": 50}),
     "蝴蝶鱼.png": ("BUTTERFLY",    "fish", False, {"w": 43}),
-    "金鱼.png":   ("GOLDFISH",     "fish", False, {"w": 52}),
+    "金鱼.png":   ("GOLDFISH",     "fish", False, {"w": 45}),
     "魔鬼鱼.png": ("MANTA",        "manta", False, {"w": 61}, -90),
     "海马.png":   ("SEAHORSE",     "seahorse", True, {"h": 44}),
     "水母.png":   ("JELLY",        "jelly", False, {"h": 50}),
     "螃蟹.png":   ("CRAB",         "crab", False, {"w": 56}),
-    "水草.png":   ("GRASS",        "plant", False, {"h": 66}),
-    "阔叶草.png": ("BROADLEAF",    "plant", False, {"h": 58}),
-    "珊瑚.png":   ("CORAL",        "coral", False, {"h": 54}),
+    "水草1.png":  ("PLANT1",       "plant", False, {"h": 58}),
+    "水草2.png":  ("PLANT2",       "plant", False, {"h": 70}),
+    "水草3.png":  ("PLANT3",       "plant", False, {"h": 66}),
+    "水草4.png":  ("PLANT4",       "plant", False, {"h": 64}),
 }
 
 
@@ -383,11 +385,7 @@ def warp_frames(content, kind):
                 0.35 * amp * (u ** 1.1) * math.sin(2.0 * w - 3.0 * u + 1.1)
             return dx - shift, dy
 
-    else:  # coral
-        def inv(dx, dy, ph):
-            return dx, dy
-
-    frames = 1 if kind == "coral" else NF
+    frames = NF
     out = []
     for fi in range(frames):
         ph = fi / float(NF)
@@ -558,9 +556,9 @@ def main():
         sys.exit(1)
 
     # 枚举顺序要与 cartoon.h 中 SpriteId 一致
-    enum_order = ["CLOWN", "ZEBRA", "ORANGE_ANGEL", "ANGELFISH", "PURPLE_TETRA", "BLUE_TETRA",
-                  "BUTTERFLY", "GOLDFISH", "MANTA", "JELLY", "SEAHORSE", "CRAB", "GRASS",
-                  "BROADLEAF", "CORAL"]
+    enum_order = ["CLOWN", "ZEBRA", "YELLOW_ANGEL", "BLUE_ANGEL", "CYAN_ANGEL", "ANGELFISH",
+                  "PURPLE_TETRA", "BLUE_TETRA", "BUTTERFLY", "GOLDFISH", "MANTA", "JELLY",
+                  "SEAHORSE", "CRAB", "PLANT1", "PLANT2", "PLANT3", "PLANT4"]
     by_enum = {}
     for name, cfg in ASSETS.items():
         enum = cfg[0]

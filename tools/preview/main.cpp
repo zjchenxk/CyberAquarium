@@ -50,6 +50,8 @@ static pages::SystemInfo fake_info() {
     s.bat_pct = 65;
     s.charging = false;
     s.net_mode = 1;  // STA
+    s.net_connected = true;
+    s.net_ssid = "HomeWiFi-5G";
     s.ip = "192.168.1.23";
     s.ap_name = "CyberTank-3F2A";
     s.rssi = -58;
@@ -142,7 +144,7 @@ int main(int argc, char **argv) {
     }
 
     if (!strcmp(scenario, "cartoonanim")) {
-        // 卡通风格连续动画帧：8 种代表品种 + 水草珊瑚螃蟹
+        // 卡通风格连续动画帧：代表品种 + 水草螃蟹
         static tank::Tank tk;
         tk.begin(12345);
         tk.set_cartoon(true);
@@ -175,8 +177,8 @@ int main(int argc, char **argv) {
         tk.begin(999);
         tk.set_cartoon(true);
         tk.release_fish(-1, 7);
-        static const int sps[8] = {tank::SP_PUFF, tank::SP_EMPEROR, tank::SP_VIOLET,
-                                   tank::SP_WRASSE, tank::SP_INDIGO, tank::SP_LILAC,
+        static const int sps[8] = {tank::SP_PUFF, tank::SP_EMPEROR, tank::SP_DART,
+                                   tank::SP_VIOLET, tank::SP_INDIGO, tank::SP_LANTERN,
                                    tank::SP_TETRA, tank::SP_MINNOW};
         for (int i = 0; i < 7; i++) tk.add_fish(sps[i], 72);
         const float dt = 1.0f / 15.0f;
@@ -248,7 +250,22 @@ int main(int argc, char **argv) {
         rn.city = "哈尔滨";
         pages::render_page(c, pages::PAGE_WEATHER, tk, rn, 1.0f);
         dump_frame(prefix, base + 7);
-        printf("wrote %d page frames\n", base + 8);
+        // 网络：配网模式
+        pages::SystemInfo ap = fake_info();
+        ap.net_mode = 0;
+        ap.net_connected = false;
+        ap.ip = "192.168.4.1";
+        ap.rssi = 0;
+        pages::render_page(c, pages::PAGE_NET, tk, ap, 1.0f);
+        dump_frame(prefix, base + 8);
+        // 网络：正在连接
+        pages::SystemInfo cn = fake_info();
+        cn.net_connected = false;
+        cn.net_ssid = "VeryLongWiFiName-Company-Guest";
+        cn.ip = "";
+        pages::render_page(c, pages::PAGE_NET, tk, cn, 1.0f);
+        dump_frame(prefix, base + 9);
+        printf("wrote %d page frames\n", base + 10);
         return 0;
     }
 

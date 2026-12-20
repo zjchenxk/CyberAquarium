@@ -1,5 +1,5 @@
 #pragma once
-// 信息页：天气 / 时间 / 电量，以及切页过渡与 toast 浮层。
+// 信息页：状态 / 天气 / 时间 / 电量 / 网络，以及切页过渡与 toast 浮层。
 #include <stdint.h>
 
 #include "ascii_tank.h"
@@ -13,6 +13,7 @@ enum PageId : uint8_t {
     PAGE_WEATHER,
     PAGE_CLOCK,
     PAGE_BATTERY,
+    PAGE_NET,
     PAGE_COUNT,
 };
 
@@ -37,6 +38,7 @@ struct SystemInfo {
 
     int net_mode = 0;  // 0=AP 配网, 1=STA, 2=关闭
     bool net_connected = false;
+    const char *net_ssid = "";
     const char *ip = "";
     const char *ap_name = "";
     int rssi = 0;
@@ -48,7 +50,7 @@ struct SystemInfo {
     int status_fish = 0;  // 状态页当前查看的小鱼下标
 };
 
-const char *page_key(int page);   // "tank"/"status"/"weather"/"clock"/"battery"
+const char *page_key(int page);   // "tank"/"status"/"weather"/"clock"/"battery"/"net"
 const char *page_title(int page); // 中文标题
 
 // 电量页底部的音量滑块：命中判定与像素->音量(0~100)换算

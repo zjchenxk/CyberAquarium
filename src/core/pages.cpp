@@ -455,6 +455,130 @@ void render_battery(gfx::Canvas &c, const SystemInfo &info, float t) {
     gfx::fill_rect(c, kx, kVolY - 4, 4, kVolBH + 8, C(C_BRIGHT));
 }
 
+int rssi_bars(int rssi) {
+    if (rssi >= -55) return 4;
+    if (rssi >= -67) return 3;
+    if (rssi >= -78) return 2;
+    return 1;
+}
+
+void draw_signal_bars(gfx::Canvas &c, int x, int base_y, int q, uint16_t col) {
+    constexpr int kBarH[4] = {4, 7, 10, 13};
+    for (int i = 0; i < 4; i++) {
+        const int h = kBarH[i];
+        gfx::fill_rect(c, x + i * 7, base_y - h, 4, h, i < q ? col : C(0x0f3438));
+    }
+}
+
+void render_net(gfx::Canvas &c, const SystemInfo &info, float t) {
+    draw_chrome(c);
+    draw_title(c, "网络", "NETWORK");
+    draw_ticks(c, PAGE_NET);
+
+    const bool sta = info.net_mode == 1;
+    const bool ap = info.net_mode == 0;
+    const bool conn = sta && info.net_connected;
+
+    // 网络状态 + 状态灯
+    const char *st = "网络已关闭";
+    uint16_t st_col = C(C_DIM), st_glow = C(0x243c3e);
+    if (sta) {
+        if (conn) {
+            st = "已连接";
+            st_col = C(C_GREEN);
+            st_glow = C(G_GREEN);
+        } else {
+            st = "正在连接网络…";
+            st_col = C(C_WARN);
+            st_glow = C(G_WARM);
+        }
+    } else if (ap) {
+        st = "配网模式";
+        st_col = C(C_WARN);
+        st_glow = C(G_WARM);
+    }
+    if (info.net_mode != 2) {
+        uint8_t da = 255;
+        if (!conn) da = (uint8_t)(150.0f + 105.0f * (0.5f + 0.5f * sinf(t * 5.0f)));
+        const int stw = gfx::text_width(FONT_UI_L, st, 1);
+        gfx::fill_ellipse_alpha(c, W / 2 - stw / 2 - 12, 60 + FONT_UI_L.line_h / 2 - 1, 4, 4,
+                                st_col, da);
+    }
+    gfx::text_glow(c, FONT_UI_L, W / 2, 60, st, st_col, st_glow, 1, 1, true);
+
+    gfx::hline(c, 22, 217, 96, C(C_FRAME), 100);
+
+    const int lx = 24;
+    char buf[80];
+
+    // WiFi 名称：STA 显示目标/已连网络，AP 显示配网热点
+    const char *ssid = sta ? (info.net_ssid ? info.net_ssid : "")
+                           : (info.ap_name ? info.ap_name : "");
+    if (!ssid[0]) ssid = "--";
+    gfx::text_draw(c, FONT_UI, lx, 102, sta ? "WiFi" : "配网热点", C(C_DIM), 255);
+    const int maxw = W - 2 * lx;
+    const BmpFont *sf = &FONT_UI_L;
+    int sy = 118;
+    if (gfx::text_width(*sf, ssid, 0) > maxw) {
+        sf = &FONT_UI;
+        sy = 122;
+    }
+    char cut[40];
+    if (gfx::text_width(*sf, ssid, 0) > maxw) {
+        const int ellw = gfx::text_width(*sf, "…", 0);
+        const char *p = ssid;
+        size_t keep = 0;
+        char tmp[40];
+        while (*p) {
+            const char *start = p;
+            gfx::utf8_next(p);
+            const size_t len = (size_t)(p - ssid);
+            if (len >= sizeof(cut) - 4) break;
+            memcpy(tmp, ssid, len);
+            tmp[len] = 0;
+            if (gfx::text_width(*sf, tmp, 0) + ellw > maxw) {
+                p = start;
+                break;
+            }
+            keep = len;
+        }
+        memcpy(cut, ssid, keep);
+        strcpy(cut + keep, "…");
+        ssid = cut;
+    }
+    gfx::text_glow(c, *sf, lx, sy, ssid, C(C_BRIGHT), C(G_CYAN), 0, 1, false);
+
+    // IP 地址
+    const char *ip = info.ip ? info.ip : "";
+    const bool ip_ok = ip[0] != 0;
+    gfx::text_draw(c, FONT_UI, lx, 155, "IP 地址", C(C_DIM), 255);
+    if (ip_ok) {
+        gfx::text_glow(c, FONT_TITLE, W / 2, 171, ip, C(C_MAIN), C(G_CYAN), 1, 1, true);
+    } else {
+        gfx::text_centered(c, FONT_TITLE, W / 2, 171, "--", C(C_DIM), 255, 1);
+    }
+
+    gfx::hline(c, 22, 217, 201, C(C_FRAME), 100);
+
+    // 底部：信号强度 / 配网提示 / 连接中提示
+    if (conn) {
+        const int q = rssi_bars(info.rssi);
+        uint16_t col = C(C_BRIGHT);
+        if (q == 2) col = C(C_WARN);
+        else if (q == 1) col = C(C_ALARM);
+        snprintf(buf, sizeof(buf), "信号强度 %ddBm", info.rssi);
+        const int tw = gfx::text_width(FONT_UI, buf, 0);
+        const int total = 25 + 7 + tw;
+        const int x = (W - total) / 2;
+        draw_signal_bars(c, x, 222, q, col);
+        gfx::text_draw(c, FONT_UI, x + 32, 209, buf, col, 255);
+    } else if (ap) {
+        gfx::text_centered(c, FONT_UI, W / 2, 209, "密码 12345678", C(C_BRIGHT), 255);
+    } else if (sta) {
+        gfx::text_centered(c, FONT_UI, W / 2, 209, "连接成功后自动获取 IP", C(C_DIM), 255);
+    }
+}
+
 }  // namespace
 
 const char *page_key(int page) {
@@ -464,6 +588,7 @@ const char *page_key(int page) {
         case PAGE_WEATHER: return "weather";
         case PAGE_CLOCK: return "clock";
         case PAGE_BATTERY: return "battery";
+        case PAGE_NET: return "net";
         default: return "tank";
     }
 }
@@ -475,6 +600,7 @@ const char *page_title(int page) {
         case PAGE_WEATHER: return "天气";
         case PAGE_CLOCK: return "时间";
         case PAGE_BATTERY: return "电量";
+        case PAGE_NET: return "网络";
         default: return "";
     }
 }
@@ -506,6 +632,7 @@ void render_page(gfx::Canvas &c, PageId page, tank::Tank &tk, const SystemInfo &
         case PAGE_WEATHER: render_weather(c, info, t); break;
         case PAGE_CLOCK: render_clock(c, info, t); break;
         case PAGE_BATTERY: render_battery(c, info, t); break;
+        case PAGE_NET: render_net(c, info, t); break;
         default: break;
     }
 }

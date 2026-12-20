@@ -77,33 +77,33 @@ enum Arch : uint8_t { ARCH_CLOWN = 0, ARCH_SHY, ARCH_STILL, ARCH_CALM };
 
 // 卡通模式：品种 -> 卡通精灵（按 SP_* 顺序）
 constexpr uint8_t kCartoonSprite[SP_COUNT] = {
-    cartoon::SPR_ZEBRA,         // green 绿宝石
-    cartoon::SPR_BLUE_TETRA,    // dart 蓝飞镖
-    cartoon::SPR_GOLDFISH,      // puff 粉河豚
-    cartoon::SPR_ORANGE_ANGEL,  // emperor 皇帝鱼
-    cartoon::SPR_PURPLE_TETRA,  // violet 紫罗兰
-    cartoon::SPR_CLOWN,         // snapper 红鲷（小丑鱼）
-    cartoon::SPR_GOLDFISH,      // wrasse 橙隆头
-    cartoon::SPR_MANTA,         // glider 青滑翔（魔鬼鱼）
-    cartoon::SPR_ANGELFISH,     // indigo 靛蓝鱼
-    cartoon::SPR_PURPLE_TETRA,  // lilac 紫丁香
-    cartoon::SPR_PURPLE_TETRA,  // tetra 霓虹灯
-    cartoon::SPR_BLUE_TETRA,    // minnow 黄金鲦
-    cartoon::SPR_JELLY,         // jelly 发光水母
-    cartoon::SPR_ANGELFISH,     // angel 热带神仙鱼
-    cartoon::SPR_BLUE_TETRA,    // lantern 发光灯笼鱼
-    cartoon::SPR_BUTTERFLY,     // butterfly 蝴蝶鱼
-    cartoon::SPR_SEAHORSE,      // seahorse 小海马
+    cartoon::SPR_ZEBRA,        // green 绿宝石
+    cartoon::SPR_BLUE_ANGEL,   // dart 蓝飞镖
+    cartoon::SPR_GOLDFISH,     // puff 粉河豚
+    cartoon::SPR_YELLOW_ANGEL, // emperor 皇帝鱼
+    cartoon::SPR_PURPLE_TETRA, // violet 紫罗兰
+    cartoon::SPR_CLOWN,        // snapper 红鲷（小丑鱼）
+    cartoon::SPR_GOLDFISH,     // wrasse 橙隆头
+    cartoon::SPR_MANTA,        // glider 青滑翔（魔鬼鱼）
+    cartoon::SPR_ANGELFISH,    // indigo 靛蓝鱼
+    cartoon::SPR_PURPLE_TETRA, // lilac 紫丁香
+    cartoon::SPR_PURPLE_TETRA, // tetra 霓虹灯
+    cartoon::SPR_BLUE_TETRA,   // minnow 黄金鲦
+    cartoon::SPR_JELLY,        // jelly 发光水母
+    cartoon::SPR_ANGELFISH,    // angel 热带神仙鱼
+    cartoon::SPR_CYAN_ANGEL,   // lantern 发光灯笼鱼
+    cartoon::SPR_BUTTERFLY,    // butterfly 蝴蝶鱼
+    cartoon::SPR_SEAHORSE,     // seahorse 小海马
 };
 
-// 品种中文名：ASCII 字符画 17 种 / 卡通精灵 11 种（与卡通精灵下标一致）
+// 品种中文名：ASCII 字符画 17 种 / 卡通精灵 13 种（与卡通精灵下标一致）
 const char *const kSpeciesZh[SP_COUNT] = {
     "绿宝石", "蓝飞镖", "粉河豚", "皇帝鱼", "紫罗兰", "红鲷",   "橙隆头", "青滑翔", "靛蓝鱼",
     "紫丁香", "霓虹灯", "黄金鲦", "发光水母", "热带神仙鱼", "发光灯笼鱼", "蝴蝶鱼", "小海马",
 };
 const char *const kCartoonZh[cartoon::SPR_CRAB] = {
-    "小丑鱼", "斑马鱼", "天使鱼", "神仙鱼", "紫灯鱼", "蓝灯鱼",
-    "蝴蝶鱼", "金鱼", "魔鬼鱼", "水母", "海马",
+    "小丑鱼", "斑马鱼", "黄天使", "蓝天使", "青天使", "神仙鱼", "紫灯鱼",
+    "蓝灯鱼", "蝴蝶鱼", "金鱼", "魔鬼鱼", "水母", "海马",
 };
 
 struct BodySizeDef {
@@ -648,11 +648,11 @@ void Tank::spawn_heart(const Fish &f) {
 
 void Tank::clamp_fish(Fish &f) {
     f.x = clampf(f.x, 0, (float)COLS - f.span);
-    f.y = clampf(f.y, FISH_TOP, WATER_BOTTOM - 0.2f);
+    f.y = clampf(f.y, FISH_TOP, fish_y_bottom());
 }
 
 void Tank::wrap_fish(Fish &f) {
-    f.y = clampf(f.y, FISH_TOP, WATER_BOTTOM - 0.2f);
+    f.y = clampf(f.y, FISH_TOP, fish_y_bottom());
     const float out = 0.4f;
     const float pad = f.span + out;
     if (f.x > COLS + out) {
@@ -779,8 +779,8 @@ void Tank::step_pellets(float dt) {
         if (!p.settled) {
             p.y += p.vy * dt;
             p.x += sinf(t_ * 1.3f + p.sway) * 0.35f * dt;
-            if (p.y >= SEABED_ROW - 0.35f) {
-                p.y = SEABED_ROW - 0.35f;
+            if (p.y >= pellet_rest_y()) {
+                p.y = pellet_rest_y();
                 p.settled = true;
             }
         }
@@ -944,7 +944,7 @@ void Tank::step_fish(Fish &f, float dt) {
         f.dir = f.x < minX ? 1 : -1;
         f.x += f.dir * f.base * 2.6f * dt;
         f.y += sinf(t_ * 3.2f + f.seed) * 0.25f * dt;
-        f.y = clampf(f.y, FISH_TOP, WATER_BOTTOM - 0.2f);
+        f.y = clampf(f.y, FISH_TOP, fish_y_bottom());
         if (f.x >= minX && f.x <= maxX) {
             f.returning = false;
             f.mode = MODE_CRUISE;
@@ -992,7 +992,7 @@ void Tank::step_fish(Fish &f, float dt) {
             spawn_bubble(mouth_of(f), f.y - 0.2f);
         }
         if (archetype(f.species) == ARCH_SHY) {
-            f.y = clampf(f.y, FISH_TOP, WATER_BOTTOM - 0.2f);
+            f.y = clampf(f.y, FISH_TOP, fish_y_bottom());
             if (f.scare <= 0 && (f.x < 0 || f.x > COLS - f.span)) f.returning = true;
         } else {
             const float minX = 0, maxX = (float)COLS - f.span;
@@ -1130,7 +1130,7 @@ void Tank::step_fish(Fish &f, float dt) {
     if (rnd(0, 1) < dt * (f.mode == MODE_BURST ? 0.6f : 0.1f)) {
         spawn_bubble(mouth_of(f), f.y - 0.2f);
     }
-    f.y = clampf(f.y, FISH_TOP, WATER_BOTTOM - 0.2f);
+    f.y = clampf(f.y, FISH_TOP, fish_y_bottom());
 }
 
 bool Tank::teasing_crab() const {
@@ -1372,7 +1372,7 @@ void Tank::step_water(float dt) {
             p.settled = false;
             p.vy = -0.4f;
         }
-        if (!p.settled) p.y = clampf(p.y + wvy * dt * 0.5f, WATER_TOP + 0.2f, SEABED_ROW - 0.35f);
+        if (!p.settled) p.y = clampf(p.y + wvy * dt * 0.5f, WATER_TOP + 0.2f, pellet_rest_y());
     }
     // 螃蟹
     crab_.x = clampf(crab_.x + wvx * dt * 0.8f, 2.0f, CRAB_MAX_X);
@@ -1540,7 +1540,8 @@ void Tank::step_puffs(float dt) {
 bool Tank::crab_at_cell(float c, float r) const {
     const int y = lroundf(crab_.y - crab_.air);
     const int rr = (int)r;
-    if (rr != y && rr != y - 1 && rr != y + 1) return false;
+    const int rMax = y + (cartoon_ ? 2 : 1);
+    if (rr < y - 1 || rr > rMax) return false;
     const int x0 = lroundf(crab_.x);
     return c >= x0 - 0.4f && c <= x0 + CRAB_W - 0.6f;
 }
@@ -2072,14 +2073,10 @@ void Tank::render_grid(gfx::Canvas &c) {
 
 void Tank::render_cartoon_plants(gfx::Canvas &c) {
     constexpr int MARGIN = 7;  // 与 tools/build_cartoon.py 的画布留白一致
-    const int groundY = gfx::H - 4;  // 水草/珊瑚根部贴近画面底部
+    const int groundY = gfx::H - 4;  // 水草根部贴近画面底部，下部会被薄底沙盖住
     const uint16_t seed = sandSeed_ ? sandSeed_ : 1;
-    auto frac = [](float v) { return v - floorf(v); };
 
-    // 珊瑚：放在最右侧水草与左侧水草之间的空隙中间
-    const float r1 = frac(sinf(seed * 12.9898f + 7.1f) * 43758.5453f);
-
-    // 水草 / 阔叶草：按 x 从左到右交替摆放，按间距抽稀避免过挤
+    // 按 x 从左到右排序，按间距抽稀避免过挤
     int order[10];
     const int n = plant_n_ < 10 ? plant_n_ : 10;
     for (int i = 0; i < n; i++) order[i] = i;
@@ -2092,8 +2089,20 @@ void Tank::render_cartoon_plants(gfx::Canvas &c) {
         }
         order[j + 1] = v;
     }
+
+    auto drawPlant = [&](int px, int k, const Plant *pl) {
+        // 水草1~4 依次轮种，随机起点让换景后的搭配不同
+        const uint8_t id = (uint8_t)(cartoon::SPR_PLANT1 + ((k + (int)(seed & 3)) & 3));
+        const cartoon::Sprite &sp = cartoon::sprite(id);
+        const float rate = 0.30f + 0.04f * (float)(k & 3);
+        const float ph = t_ * rate + (float)k * 0.23f + (pl ? pl->phase * 0.12f : 0.0f);
+        const int frame = (int)floorf(ph * (float)sp.nframes) % sp.nframes;
+        const bool flip = ((k * 7 + seed) & 1) != 0;
+        const int cy = groundY - (int)sp.h / 2 + MARGIN;
+        cartoon::draw(c, id, frame, px, cy, flip, 240);
+    };
+
     int lastX = -1000;
-    int drawnX[6];
     int drawn = 0;
     for (int k = 0; k < n && drawn < 5; k++) {
         const int i = order[k];
@@ -2103,38 +2112,72 @@ void Tank::render_cartoon_plants(gfx::Canvas &c) {
         if (px > gfx::W - 28) px = gfx::W - 28;
         if (px - lastX < 42) continue;
         lastX = px;
-        drawnX[drawn] = px;
-        const uint8_t id = ((i + k) & 1) ? cartoon::SPR_BROADLEAF : cartoon::SPR_GRASS;
-        const cartoon::Sprite &sp = cartoon::sprite(id);
-        const float rate = 0.30f + 0.04f * (float)(k & 3);
-        const float ph = t_ * rate + (float)k * 0.23f + pl.phase * 0.12f;
-        const int frame = (int)floorf(ph * (float)sp.nframes) % sp.nframes;
-        const bool flip = ((k * 7 + seed) & 1) != 0;
-        const int cy = groundY - (int)sp.h / 2 + MARGIN;
-        cartoon::draw(c, id, frame, px, cy, flip, 240);
+        drawPlant(px, drawn, &pl);
         drawn++;
     }
 
-    // 最右侧补一棵水草，避免右下角空荡
+    // 最右侧补一棵，避免右下角空荡
     const int rightX = gfx::W - 28;
-    if (lastX < rightX - 36 && drawn < 6) {
-        const cartoon::Sprite &sp = cartoon::sprite(cartoon::SPR_GRASS);
-        const int k = drawn;
-        const float rate = 0.30f + 0.04f * (float)(k & 3);
-        const float ph = t_ * rate + (float)k * 0.23f;
-        const int frame = (int)floorf(ph * (float)sp.nframes) % sp.nframes;
-        const bool flip = ((k * 7 + seed) & 1) != 0;
-        const int cy = groundY - (int)sp.h / 2 + MARGIN;
-        cartoon::draw(c, cartoon::SPR_GRASS, frame, rightX, cy, flip, 240);
-        drawnX[drawn++] = rightX;
+    if (lastX < rightX - 36 && drawn < 6) drawPlant(rightX, drawn, nullptr);
+}
+
+float Tank::cartoon_sand_y(float x) const {
+    const float baseY = (float)(gfx::H - 17);
+    const int seed = sandSeed_ ? sandSeed_ : 1;
+    const float ph1 = (seed % 97) * 0.13f;
+    const float ph2 = (seed % 53) * 0.21f;
+    const float t = x / (float)(gfx::W - 1);
+    return baseY + sinf(t * 11.0f + 1.3f + ph1) * 2.0f + sinf(t * 27.0f + ph2) * 0.9f;
+}
+
+void Tank::render_cartoon_sand(gfx::Canvas &c) {
+    // ASCII 字符画风格的薄底沙：波浪沙面 + 三停渐变 + 小石子，但更薄、颜色为 RGB(218,147,103)
+    const int x0 = 0;
+    const int x1 = gfx::W - 1;
+    const int baseY = gfx::H - 17;
+    const int bottom = gfx::H;
+    const int seed = sandSeed_ ? sandSeed_ : 1;
+
+    float topY[gfx::W + 4];
+    for (int x = x0; x <= x1; x++) topY[x - x0] = cartoon_sand_y((float)x);
+
+    // 三停渐变填充沙面：顶部 RGB(218,147,103) → 中部 RGB(202,131,91) → 底部深沙 RGB(140,92,66)
+    const float yTop = baseY - 4.0f;    // 覆盖波峰
+    const float yStart = baseY + 2.0f;  // 沙面顶部先平铺目标色，再向下渐变
+    const float yEnd = (float)bottom;
+    for (int y = (int)yTop; y < bottom; y++) {
+        float tt = ((float)y - yStart) / (yEnd - yStart);
+        if (tt < 0) tt = 0;
+        int r, g, b, a;
+        if (tt < 0.55f) {
+            const float k = tt / 0.55f;
+            r = (int)(218 + (202 - 218) * k);
+            g = (int)(147 + (131 - 147) * k);
+            b = (int)(103 + (91 - 103) * k);
+            a = (int)(255 + (238 - 255) * k);
+        } else {
+            const float k = (tt - 0.55f) / 0.45f;
+            r = (int)(202 + (140 - 202) * k);
+            g = (int)(131 + (92 - 131) * k);
+            b = (int)(91 + (66 - 91) * k);
+            a = (int)(238 + (176 - 238) * k);
+        }
+        uint16_t col = gfx::rgb((r << 16) | (g << 8) | b);
+        for (int x = x0; x <= x1; x++)
+            if (y + 0.5f >= topY[x - x0]) gfx::blend_px(c, x, y, col, (uint8_t)a);
     }
 
-    int coralX = drawn >= 2 ? (drawnX[drawn - 2] + drawnX[drawn - 1]) / 2 : gfx::W / 2;
-    if (coralX < 36) coralX = 36;
-    if (coralX > gfx::W - 36) coralX = gfx::W - 36;
-    const cartoon::Sprite &csp = cartoon::sprite(cartoon::SPR_CORAL);
-    const int ccy = groundY - (int)csp.h / 2 + MARGIN;
-    cartoon::draw(c, cartoon::SPR_CORAL, 0, coralX, ccy, r1 > 0.5f, 245);
+    // 石子
+    for (int i = 0; i < 5; i++) {
+        auto fr = [](float v) { return v - floorf(v); };
+        const float r1 = fr(sinf(seed * 12.9898f + i * 78.233f) * 43758.5453f);
+        const float r2 = fr(sinf(seed * 39.3467f + i * 11.135f) * 24634.6345f);
+        const float tx = 0.12f + r1 * 0.78f;
+        const float ty = 0.42f + r2 * 0.44f;
+        const int px = (int)(x0 + (x1 - x0) * tx);
+        const int py = (int)(baseY + (bottom - baseY) * ty);
+        gfx::fill_ellipse_alpha(c, px, py, 3, 2, gfx::rgb(0xb27c58), 150);
+    }
 }
 
 void Tank::render_cartoon_pellets(gfx::Canvas &c) {
@@ -2143,7 +2186,8 @@ void Tank::render_cartoon_pellets(gfx::Canvas &c) {
         const Pellet &p = pellets_[i];
         if (p.age > 42.0f && ((int)(t_ * 4.0f) % 2 == 0)) continue;
         const int cx = PAD_X + lroundf(p.x * CELL_W) + CELL_W / 2;
-        const int cy = PAD_Y + lroundf(p.y * CELL_H) + CELL_H / 2;
+        int cy = PAD_Y + lroundf(p.y * CELL_H) + CELL_H / 2;
+        if (p.settled) cy = lroundf(cartoon_sand_y((float)cx)) - 2;  // 落在薄底沙表面
         for (int dy = -2; dy <= 2; dy++) {
             for (int dx = -2; dx <= 2; dx++) {
                 if (dx * dx + dy * dy > R2) continue;
@@ -2196,9 +2240,8 @@ void Tank::render_cartoon_creatures(gfx::Canvas &c) {
         const float ph = t_ * rate + 0.37f;
         const cartoon::Sprite &sp = cartoon::sprite(cartoon::SPR_CRAB);
         const int frame = (int)floorf(ph * (float)sp.nframes) % sp.nframes;
-        const int groundY = gfx::H - 4;  // 与水草/珊瑚同一底部基准
-        const int cy = groundY - (int)sp.h / 2 + 7 + lroundf((crab.y - CRAB_Y) * CELL_H) -
-                       lroundf(crab.air * CELL_H);
+        const int groundY = lroundf(cartoon_sand_y((float)cx)) + 1;  // 蟹脚落在薄底沙表面
+        const int cy = groundY - (int)sp.h / 2 + 7 - lroundf(crab.air * CELL_H);
         cartoon::draw(c, cartoon::SPR_CRAB, frame, cx, cy, false, asleep ? 185 : 256);
     }
 }
@@ -2208,6 +2251,7 @@ void Tank::render(gfx::Canvas &c) {
     compose();
     if (cartoon_) {
         render_cartoon_plants(c);
+        render_cartoon_sand(c);
         render_grid(c);
         render_cartoon_pellets(c);
         render_cartoon_creatures(c);

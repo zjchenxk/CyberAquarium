@@ -7,6 +7,7 @@ struct NetStatus {
     volatile int mode = 2;  // 0 = AP 配网, 1 = STA, 2 = 未启动
     volatile bool connected = false;
     char ap_name[24] = "";
+    char ssid[33] = "";  // STA 已保存/正在连接的网络名
     char ip[16] = "";
     volatile int rssi = 0;
     volatile bool time_ok = false;

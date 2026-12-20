@@ -9,7 +9,7 @@ struct Icon {
     uint16_t len;
 };
 
-constexpr uint8_t COUNT = 12;  // 0..10 鱼，11 螃蟹
+constexpr uint8_t COUNT = 14;  // 0..12 鱼，13 螃蟹
 const Icon &get(uint8_t i);
 
 }  // namespace console_icons

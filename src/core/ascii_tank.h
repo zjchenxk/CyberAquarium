@@ -260,6 +260,9 @@ private:
     int rnd_int(int n) { return (int)(rng_next() % (uint32_t)n); }
     static float clampf(float v, float lo, float hi) { return v < lo ? lo : v > hi ? hi : v; }
     static int clampi(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
+    float fish_y_bottom() const { return cartoon_ ? 16.0f : WATER_BOTTOM - 0.2f; }
+    float pellet_rest_y() const { return cartoon_ ? 16.9f : SEABED_ROW - 0.35f; }
+    float cartoon_sand_y(float x) const;
 
     const SpeciesDef &species_def(uint8_t sp) const;
     static uint8_t archetype(uint8_t sp);
@@ -323,6 +326,7 @@ private:
     void render_glow(gfx::Canvas &c);
     void render_grid(gfx::Canvas &c);
     void render_cartoon_plants(gfx::Canvas &c);
+    void render_cartoon_sand(gfx::Canvas &c);
     void render_cartoon_pellets(gfx::Canvas &c);
     void render_cartoon_creatures(gfx::Canvas &c);
 

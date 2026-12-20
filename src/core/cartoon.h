@@ -9,7 +9,9 @@ namespace cartoon {
 enum SpriteId : uint8_t {
     SPR_CLOWN = 0,     // 小丑鱼
     SPR_ZEBRA,         // 斑马鱼
-    SPR_ORANGE_ANGEL,  // 天使鱼
+    SPR_YELLOW_ANGEL,  // 黄天使
+    SPR_BLUE_ANGEL,    // 蓝天使
+    SPR_CYAN_ANGEL,    // 青天使
     SPR_ANGELFISH,     // 神仙鱼
     SPR_PURPLE_TETRA,  // 紫灯鱼
     SPR_BLUE_TETRA,    // 蓝灯鱼
@@ -19,9 +21,10 @@ enum SpriteId : uint8_t {
     SPR_JELLY,         // 水母
     SPR_SEAHORSE,      // 海马
     SPR_CRAB,          // 螃蟹
-    SPR_GRASS,         // 水草
-    SPR_BROADLEAF,     // 阔叶草
-    SPR_CORAL,         // 珊瑚
+    SPR_PLANT1,        // 水草1
+    SPR_PLANT2,        // 水草2
+    SPR_PLANT3,        // 水草3
+    SPR_PLANT4,        // 水草4
     SPR_COUNT
 };
 

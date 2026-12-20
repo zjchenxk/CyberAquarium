@@ -303,6 +303,7 @@ button{font:inherit;color:inherit;cursor:pointer;border:0;background:none;paddin
 .grp{display:flex;gap:8px;flex-wrap:wrap}
 .grp>.btn{flex:1 1 0;min-width:0;padding:8px 6px}
 .seg{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+#pgSeg{grid-template-columns:repeat(3,1fr)}
 .seg .btn{padding:8px 2px;font-size:12px;min-height:48px;font-weight:500;line-height:1.3}
 .seg .btn.on{background:linear-gradient(135deg,#1d9d8d,#166e66);border-color:var(--acc);color:#fff;box-shadow:0 0 14px rgba(60,240,220,.25)}
 .bar{height:8px;border-radius:99px;background:rgba(120,180,180,.16);overflow:hidden}
@@ -455,7 +456,7 @@ nav button.on{color:var(--acc);background:rgba(40,190,175,.12)}
 <button class="btn" data-st="0">ASCII<br>字符画</button>
 <button class="btn" data-st="1">卡通<br>精灵</button>
 </div>
-<div class="hint" style="margin-top:8px">ASCII 字符画是经典细线风格；卡通精灵为彩色插画风格（摇头摆尾、水母脉动、螃蟹爬行）。切换立即生效、自动保存，手机控制台「鱼缸」页的品种与图标同步切换：ASCII 显示 17 种字符鱼，卡通精灵直接显示 `assets/cartoon` 素材原图（小丑鱼、斑马鱼、天使鱼等 11 种卡通鱼）。</div>
+<div class="hint" style="margin-top:8px">ASCII 字符画是经典细线风格；卡通精灵为彩色插画风格（摇头摆尾、水母脉动、螃蟹爬行）。切换立即生效、自动保存，手机控制台「鱼缸」页的品种与图标同步切换：ASCII 显示 17 种字符鱼，卡通精灵直接显示 `assets/cartoon` 素材原图（小丑鱼、斑马鱼、黄天使、蓝天使、青天使等 13 种卡通鱼）。</div>
 </div>
 <div class="card">
 <h3>屏幕页面 <small>当前：<b id="pgNow">—</b></small></h3>
@@ -465,6 +466,7 @@ nav button.on{color:var(--acc);background:rgba(40,190,175,.12)}
 <button class="btn" data-pg="2">⛅<br>天气</button>
 <button class="btn" data-pg="3">🕒<br>时间</button>
 <button class="btn" data-pg="4">🔋<br>电量</button>
+<button class="btn" data-pg="5">📶<br>网络</button>
 </div>
 <div class="grp" style="margin-top:8px">
 <button class="btn ghost" data-act="prev">◀ 上一页</button>
@@ -586,18 +588,20 @@ const SP=[
 const CS=[
 {n:'小丑鱼',c:'#ff8a3c',rep:5,mem:[5]},
 {n:'斑马鱼',c:'#4fd1ff',rep:0,mem:[0]},
-{n:'天使鱼',c:'#ffb347',rep:3,mem:[3]},
+{n:'黄天使',c:'#ffb347',rep:3,mem:[3]},
+{n:'蓝天使',c:'#7cc8e8',rep:1,mem:[1]},
+{n:'青天使',c:'#86dcb0',rep:14,mem:[14]},
 {n:'神仙鱼',c:'#ffd166',rep:13,mem:[8,13]},
 {n:'紫灯鱼',c:'#b06cff',rep:4,mem:[4,9,10]},
-{n:'蓝灯鱼',c:'#2aa8ff',rep:1,mem:[1,11,14]},
+{n:'蓝灯鱼',c:'#2aa8ff',rep:11,mem:[11]},
 {n:'蝴蝶鱼',c:'#ff80b5',rep:15,mem:[15]},
 {n:'金鱼',c:'#ffb86b',rep:2,mem:[2,6]},
 {n:'魔鬼鱼',c:'#18c9b8',rep:7,mem:[7]},
 {n:'水母',c:'#7df9ff',rep:12,mem:[12]},
 {n:'海马',c:'#ffc46b',rep:16,mem:[16]}
 ];
-const CRAB={n:'螃蟹',ic:'(_^_)',c:'#ff8a4a',img:11};
-const RAND=-1,PAGE=['鱼缸','状态','天气','时间','电量'],TR=['正常直看','左右镜像','上下翻转','旋转180°'];
+const CRAB={n:'螃蟹',ic:'(_^_)',c:'#ff8a4a',img:13};
+const RAND=-1,PAGE=['鱼缸','状态','天气','时间','电量','网络'],TR=['正常直看','左右镜像','上下翻转','旋转180°'];
 const RR=['未知','上电启动','外部复位','软件重启','程序崩溃','中断看门狗','任务看门狗','看门狗','深睡唤醒','欠压复位','SDIO'];
 let S={},selSp=0,qty=1,hold={},ovActive=false,ssidInit=false,cityInit=false,scanning=false,ovTimer=null,spMode=null;
 function catList(cart){
@@ -606,7 +610,7 @@ return cart?CS.map((s,i)=>({n:s.n,img:i,c:s.c,rep:s.rep,mem:s.mem})):SP.map((s,i
 function paintGlyph(el,s,cart){
 el.className='g'+(cart?' cart':'');
 el.style.color=s.c;el.textContent='';
-if(cart){const im=document.createElement('img');im.src='/icon?i='+s.img;im.alt=s.n;im.draggable=false;el.appendChild(im);}
+if(cart){const im=document.createElement('img');im.src='/icon?i='+s.img+'&v=2';im.alt=s.n;im.draggable=false;el.appendChild(im);}
 else el.textContent=s.ic;
 }
 function snack(msg,cls){const t=$('snack');t.textContent=msg;t.className='on'+(cls==='bad'?' bad':'');clearTimeout(t._h);t._h=setTimeout(()=>{t.className=''},1800);}
@@ -720,7 +724,7 @@ $('tkTip').textContent=tip;
 const counts=S.counts||[],list=catList(cart);
 if(spMode!==cart){spMode=cart;selSp=0;buildSp(list,cart);}
 const oc=$('ovCrab');oc.textContent='';
-if(cart){const im=document.createElement('img');im.src='/icon?i=11';im.alt='螃蟹';oc.appendChild(im);oc.style.fontFamily='';oc.style.fontSize='';}
+if(cart){const im=document.createElement('img');im.src='/icon?i='+CRAB.img+'&v=2';im.alt='螃蟹';oc.appendChild(im);oc.style.fontFamily='';oc.style.fontSize='';}
 else{oc.textContent='(_^_)';oc.style.fontFamily='var(--mono)';oc.style.fontSize='';}
 list.forEach((s,i)=>{
 let c=0;s.mem.forEach(m=>c+=counts[m]||0);
@@ -919,6 +923,7 @@ void handle_control() {
     html.replace("%CITIES%", city_options());
     html.replace("%APPREFIX%", cfg::kApPrefix);
     html.replace("%APPASS%", cfg::kApPass);
+    s_web->sendHeader("Cache-Control", "no-cache");
     s_web->send(200, "text/html", html);
 }
 
@@ -1234,6 +1239,9 @@ void net_task(void *) {
             s_prefs.end();
         }
     }
+    portENTER_CRITICAL(&s_mux);
+    strlcpy(s_st.ssid, s_ssid, sizeof(s_st.ssid));
+    portEXIT_CRITICAL(&s_mux);
 
     bool sta = false;
     if (s_ssid[0]) {

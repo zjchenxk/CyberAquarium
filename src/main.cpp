@@ -1,5 +1,5 @@
 // 赛博鱼缸 · 主程序
-// 双击棱镜喂食；左右倾斜切页（鱼缸 / 状态 / 天气 / 时间 / 电量）；按住鱼缸可摸鱼逗螃蟹；
+// 双击棱镜喂食；左右倾斜切页（鱼缸 / 状态 / 天气 / 时间 / 电量 / 网络）；按住鱼缸可摸鱼逗螃蟹；
 // PLUS 短按撒一把 / 长按切换棱镜画面方向；MINUS(BOOT) 短按下一页（循环）/ 长按声音开关；PWR 长按关机。
 // 触摸左右滑动切页；状态页 < / > 按钮切换查看每条小鱼的饱食度；音量：电量页底部滑块拖动、电量页 PLUS 短按 +5%，或网页滑块、串口 +/-（步进 5%）。
 #include <Arduino.h>
@@ -234,6 +234,7 @@ void update_info(uint32_t now) {
 
     s_info.net_mode = s_net.mode;
     s_info.net_connected = s_net.connected;
+    s_info.net_ssid = s_net.ssid;
     s_info.ip = s_net.ip;
     s_info.ap_name = s_net.ap_name;
     s_info.rssi = s_net.rssi;
@@ -673,6 +674,7 @@ void handle_serial() {
             case '3': goto_page(pages::PAGE_WEATHER, true, +1); break;
             case '4': goto_page(pages::PAGE_CLOCK, true, +1); break;
             case '5': goto_page(pages::PAGE_BATTERY, true, +1); break;
+            case '6': goto_page(pages::PAGE_NET, true, +1); break;
             case 'n': goto_page(s_page + 1, true, +1); break;
             case 'p': goto_page(s_page - 1, true, -1); break;
             case 'f':
@@ -704,7 +706,7 @@ void handle_serial() {
             case 'h':
             case '?':
                 Serial.println(
-                    "命令: 1-5 切页 | n/p 下/上一页 | f 撒食 | x 画面翻转 | k 切换画面风格 | s 声音 | +/- 音量 | "
+                    "命令: 1-6 切页 | n/p 下/上一页 | f 撒食 | x 画面翻转 | k 切换画面风格 | s 声音 | +/- 音量 | "
                     "v 音量查询 | w 搅水 | c 单击中间 | a/r 加/减鱼 | q 换水 | e 换景 | t IMU 调试 | "
                     "i 状态 | h 帮助");
                 break;
@@ -783,7 +785,7 @@ void setup() {
     net_init();
 
     Serial.println("[sys] 就绪");
-    Serial.println("命令: 1-5 切页 | n/p 下/上一页 | f 撒食 | x 画面翻转 | k 切换画面风格 | s 声音 | +/- 音量 | v 音量查询 | w 搅水 | c 单击中间 | a/r 加/减鱼 | q 换水 | e 换景 | t IMU 调试 | i 状态 | h 帮助");
+    Serial.println("命令: 1-6 切页 | n/p 下/上一页 | f 撒食 | x 画面翻转 | k 切换画面风格 | s 声音 | +/- 音量 | v 音量查询 | w 搅水 | c 单击中间 | a/r 加/减鱼 | q 换水 | e 换景 | t IMU 调试 | i 状态 | h 帮助");
 }
 
 void loop() {
