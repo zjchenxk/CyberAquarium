@@ -3,7 +3,7 @@
 基于 **微雪 ESP32-S3-Touch-LCD-1.54**（带电池包和喇叭）+ **30mm 分光棱镜** 的桌面赛博鱼缸。
 鱼缸引擎移植自 [PanXingcheng01/cyber-aquarium](https://github.com/PanXingcheng01/cyber-aquarium)：24×18 字符网格、小丑/胆小/好奇/被动 4 种行为原型，在 12 种经典鱼形基础上扩展出发光水母、热带神仙鱼、发光灯笼鱼、蝴蝶鱼、小海马共 17 种鱼（含饥饿/追逐/睡觉/摸鱼/逗螃蟹等完整行为；鱼身与基础字符为 1px 细线手绘/常规体字形，水母与灯笼鱼带呼吸脉动光晕）。
 
-鱼缸支持两种画面风格，在手机控制台「控制 → 画面风格」或串口 `k` 随时切换（立即生效并存入 NVS，手机控制台「鱼缸」页的品种与图标会同步切换，卡通精灵模式按 `assets/cartoon` 的素材名显示 11 种卡通鱼并直接使用素材原图图标）：
+鱼缸支持两种画面风格，在手机控制台「控制 → 画面风格」或串口 `k` 随时切换（立即生效并存入 NVS，手机控制台「鱼缸」页的品种与图标会同步切换，卡通精灵模式按 `assets/cartoon` 的素材名显示 13 种卡通鱼并直接使用素材原图图标）：
 - **ASCII 字符画**：经典细线字符鱼（`><(((o>`）+ 线描水草
 - **卡通精灵**：由 `assets/cartoon/` 的透明底 PNG 离线形变成 8 帧循环动画——鱼摇头摆尾、水母伞盖脉动+触手舞动、魔鬼鱼扇翼、海马摇晃、螃蟹交替迈腿+开合钳子、水草1~4随流摇摆，底部再铺一层薄薄的暖沙 RGB(218,147,103)（13 种鱼图对应 17 个品种，部分品种共用贴图）
 
@@ -151,6 +151,14 @@ tools\pio.cmd run -t upload              :: USB 烧录（按住 BOOT 再插线�
 tools\pio.cmd device monitor             :: 串口日志
 ```
 
+### 免编译一键烧录工具（给新板子用）
+
+```bat
+python tools\make_flasher.py             :: 生成 release\CyberAquarium-flasher\ 与 zip
+```
+
+把 `release\CyberAquarium-flasher\` 文件夹（或同名 zip）拷到任意 Windows 电脑，按住 BOOT 插线后双击 `一键烧录.cmd`，选串口点「开始烧录」即可，无需安装 Python / PlatformIO。工具内含官方 esptool v5.7.0 独立版与当前固件，只写 bootloader / 分区表 / 主程序（0x0 / 0x8000 / 0x20000），不清 NVS（保留已配网的 Wi-Fi 和设置）。仅适用于同款微雪 ESP32-S3-Touch-LCD-1.54（16MB Flash + 8MB PSRAM）。
+
 ### 宿主机预览（不用开发板就能改画面）
 
 核心渲染与硬件无关，可编译成 Windows 程序输出 PNG 检查：
@@ -191,6 +199,7 @@ src/core/cartoon.{h,cpp}   卡通精灵绘制（32 色 + 3bit alpha，水平翻�
 src/core/cartoon_assets.cpp 脚本生成的卡通精灵帧数据（约 413 KB）
 src/core/weather_icons.{h,cpp} 卡通天气图标绘制（32 色 + 3bit alpha）
 src/core/weather_icons_assets.cpp 脚本生成的卡通天气图标数据（约 36 KB）
+src/core/console_icons.{h,cpp} 手机控制台卡通品种图标（PNG，脚本生成）
 src/core/pages.{h,cpp}     状态/天气/时间/电量/网络页、切页过渡、toast
 src/board/display.*        ST7789（GFX Library）+ 背光 PWM
 src/board/touch.*          CST816 触摸（SensorLib）
@@ -208,6 +217,8 @@ src/main.cpp               主循环：手势/按键/倾斜状态机、渲染、
 tools/gen_font.py          字库生成脚本
 tools/build_cartoon.py     卡通素材形变动画 + 打包脚本
 tools/gen_weather_icons.py 卡通天气图标生成脚本
+tools/gen_console_icons.py 手机控制台品种图标生成脚本
+tools/make_flasher.py + tools/flasher/ 免编译一键烧录工具打包脚本与界面模板
 tools/preview/ + preview.py 宿主机预览
 tools/pio.cmd              PlatformIO 包装脚本
 ```
