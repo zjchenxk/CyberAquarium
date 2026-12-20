@@ -1734,10 +1734,12 @@ void Tank::compose() {
     }
     draw_dust();
 
-    for (int i = 0; i < pellet_n_; i++) {
-        const Pellet &p = pellets_[i];
-        const bool fade = p.age > 42.0f && ((int)(t_ * 4.0f) % 2 == 0);
-        put(p.x, p.y, fade ? CH_DOT : '*', C_PELLET);
+    if (!cartoon_) {
+        for (int i = 0; i < pellet_n_; i++) {
+            const Pellet &p = pellets_[i];
+            const bool fade = p.age > 42.0f && ((int)(t_ * 4.0f) % 2 == 0);
+            put(p.x, p.y, fade ? CH_DOT : '*', C_PELLET);
+        }
     }
     for (int i = 0; i < bubble_n_; i++) {
         const Bubble &b = bubbles_[i];
@@ -2117,6 +2119,29 @@ void Tank::render_cartoon_plants(gfx::Canvas &c) {
     cartoon::draw(c, cartoon::SPR_CORAL, 0, coralX, ccy, r1 > 0.5f, 245);
 }
 
+void Tank::render_cartoon_pellets(gfx::Canvas &c) {
+    constexpr int R2 = 5;  // 5px 直径实心圆
+    for (int i = 0; i < pellet_n_; i++) {
+        const Pellet &p = pellets_[i];
+        if (p.age > 42.0f && ((int)(t_ * 4.0f) % 2 == 0)) continue;
+        const int cx = PAD_X + lroundf(p.x * CELL_W) + CELL_W / 2;
+        const int cy = PAD_Y + lroundf(p.y * CELL_H) + CELL_H / 2;
+        for (int dy = -2; dy <= 2; dy++) {
+            for (int dx = -2; dx <= 2; dx++) {
+                if (dx * dx + dy * dy > R2) continue;
+                gfx::blend_px(c, cx + dx, cy + dy + 1, gfx::rgb(0x3a2410), 110);
+            }
+        }
+        for (int dy = -2; dy <= 2; dy++) {
+            for (int dx = -2; dx <= 2; dx++) {
+                if (dx * dx + dy * dy > R2) continue;
+                gfx::blend_px(c, cx + dx, cy + dy, C_PELLET, 255);
+            }
+        }
+        gfx::blend_px(c, cx - 1, cy - 1, gfx::rgb(0xffe8b8), 220);
+    }
+}
+
 void Tank::render_cartoon_creatures(gfx::Canvas &c) {
     // 鱼
     for (int fi = 0; fi < fish_n_; fi++) {
@@ -2166,6 +2191,7 @@ void Tank::render(gfx::Canvas &c) {
     if (cartoon_) {
         render_cartoon_plants(c);
         render_grid(c);
+        render_cartoon_pellets(c);
         render_cartoon_creatures(c);
     } else {
         render_plants(c);

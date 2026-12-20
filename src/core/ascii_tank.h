@@ -322,6 +322,7 @@ private:
     void render_glow(gfx::Canvas &c);
     void render_grid(gfx::Canvas &c);
     void render_cartoon_plants(gfx::Canvas &c);
+    void render_cartoon_pellets(gfx::Canvas &c);
     void render_cartoon_creatures(gfx::Canvas &c);
 
     void put(float c, float r, uint8_t ch, uint16_t color, bool outline = true);
