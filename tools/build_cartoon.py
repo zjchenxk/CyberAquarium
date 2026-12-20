@@ -9,7 +9,7 @@
   fish      身体绕头部小幅摆动 + 尾部正弦摆动（越靠尾幅度越大）→ 摇头摆尾
   manta     双翼上下扇动 + 尾刺拖曳
   seahorse  直立轻晃 + 尾巴左右摆
-  jelly     伞盖一缩一张 + 触手滞后漂动
+  jelly     伞盖一缩一张 + 触手成排舞动（行波 + 二次摆动 + 扇形开合）
   crab      左右腿交替抬起 + 钳子开合 + 身体摇摆
   plant     叶片随水流左右摇摆（根部不动）
   coral     静态 1 帧
@@ -43,7 +43,7 @@ ASSETS = {
     "蝴蝶鱼.png": ("BUTTERFLY",    "fish", False, {"w": 43}),
     "金鱼.png":   ("GOLDFISH",     "fish", False, {"w": 52}),
     "魔鬼鱼.png": ("MANTA",        "manta", False, {"w": 61}, -90),
-    "海马.png":   ("SEAHORSE",     "seahorse", True, {"h": 54}),
+    "海马.png":   ("SEAHORSE",     "seahorse", True, {"h": 44}),
     "水母.png":   ("JELLY",        "jelly", False, {"h": 50}),
     "螃蟹.png":   ("CRAB",         "crab", False, {"w": 56}),
     "水草.png":   ("GRASS",        "plant", False, {"h": 66}),
@@ -270,20 +270,28 @@ def warp_frames(content, kind):
 
     elif kind == "jelly":
         bell_bottom = y0 + 0.44 * ch_f
-        tent_a = max(2.2, 0.075 * cw_f)
+        tent_a = max(4.4, 0.16 * cw_f)
         tent_h = max(1.0, y1 - bell_bottom)
 
         def inv(dx, dy, ph):
             w = 2.0 * math.pi * ph
             s = math.sin(w)
-            sy = 1.0 + 0.075 * s
-            sx = 1.0 - 0.045 * s
+            sy = 1.0 + 0.085 * s
+            sx = 1.0 - 0.055 * s
             if dy < bell_bottom:
                 return cx + (dx - cx) / sx, bell_bottom + (dy - bell_bottom) / sy
             tu = (dy - bell_bottom) / tent_h
             tu = 0.0 if tu < 0.0 else (1.0 if tu > 1.0 else tu)
             k = math.exp(-(dy - bell_bottom) / 5.0)
-            dx_tent = tent_a * (tu ** 1.35) * math.sin(w - 2.0 * tu + 0.7)
+            ux = (dx - cx) / max(1.0, 0.5 * cw_f)   # -1..1，横跨伞盖宽度
+            # 行波沿触手向下传递 + 二次谐波像鞭梢轻甩；外侧相位略错开、摆幅稍大
+            lag = 0.55 * ux
+            a_scale = 1.0 + 0.22 * ux * ux
+            sway = math.sin(w - 2.3 * tu + 0.6 + lag)
+            whip = 0.42 * tu * math.sin(2.0 * w - 4.6 * tu + 1.3 + 1.4 * lag)
+            dx_tent = tent_a * (tu ** 1.3) * a_scale * (sway + whip)
+            # 扇形开合：左右两侧反向小幅张合，像触手在舒展
+            dx_tent += 0.5 * tent_a * tu * ux * math.sin(w + 0.35)
             denom = 1.0 + (sx - 1.0) * k
             return (dx - dx_tent + cx * (sx - 1.0) * k) / denom, dy
 

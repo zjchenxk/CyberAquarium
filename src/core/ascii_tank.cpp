@@ -2129,7 +2129,7 @@ void Tank::render_cartoon_creatures(gfx::Canvas &c) {
         if (f.mode == MODE_IDLE) rate = 0.75f;
         else if (f.mode == MODE_BURST) rate = 1.8f;
         else if (f.mode == MODE_SLEEP) rate = 0.4f;
-        if (id == cartoon::SPR_JELLY) rate = 0.55f;
+        if (id == cartoon::SPR_JELLY) rate = 0.84f;
         else if (id == cartoon::SPR_SEAHORSE) rate = 0.6f;
         else if (id == cartoon::SPR_MANTA) rate = 0.9f;
         const float ph = t_ * rate + f.seed * 1.37f;
