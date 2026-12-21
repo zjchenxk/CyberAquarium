@@ -66,7 +66,7 @@ def main():
     elif scenario == "fish":
         sheet(frames, 1, os.path.join(BUILD, "fish_sheet.png"))
         frames[0].resize((480, 480), Image.NEAREST).save(os.path.join(BUILD, "fish_big.png"))
-    elif scenario == "anim":
+    elif scenario in ("anim", "cartoonanim"):
         if not frames:
             print("no frames")
             return
@@ -74,7 +74,7 @@ def main():
             fr.resize((480, 480), Image.NEAREST).convert("P", palette=Image.ADAPTIVE, colors=128)
             for fr in frames
         ]
-        out = os.path.join(BUILD, "tank_anim.gif")
+        out = os.path.join(BUILD, "tank_anim.gif" if scenario == "anim" else "cartoon_anim.gif")
         gif_frames[0].save(
             out,
             save_all=True,
@@ -83,7 +83,8 @@ def main():
             loop=0,
             optimize=True,
         )
-        frames[0].resize((480, 480), Image.NEAREST).save(os.path.join(BUILD, "tank_preview.png"))
+        prev = "tank_preview.png" if scenario == "anim" else "cartoonanim_preview.png"
+        frames[0].resize((480, 480), Image.NEAREST).save(os.path.join(BUILD, prev))
         print("saved", out, len(frames), "frames", os.path.getsize(out) // 1024, "KB")
     else:
         sheet(frames, 3, os.path.join(BUILD, scenario + "_sheet.png"))

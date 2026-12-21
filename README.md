@@ -14,6 +14,28 @@
 
 ---
 
+## 效果预览
+
+| ASCII 字符画 | 卡通精灵 |
+| :---: | :---: |
+| ![ASCII 字符画风格鱼缸动画](docs/preview-ascii.gif) | ![卡通精灵风格鱼缸动画](docs/preview-cartoon.gif) |
+
+**屏幕页面 · 卡通精灵风格**（鱼缸 / 状态 / 天气 / 时间 / 电量 / 网络）
+
+![屏幕页面 · 卡通精灵风格](docs/screens-main.png)
+
+**屏幕页面 · ASCII 字符画风格**（鱼缸 / 状态 / 天气）
+
+![屏幕页面 · ASCII 字符画风格](docs/screens-ascii.png)
+
+**手机控制台**
+
+| 鱼缸 | 控制 | 网络 | 系统 |
+| :---: | :---: | :---: | :---: |
+| <img src="docs/console-tank.png" width="200" alt="手机控制台 · 鱼缸"> | <img src="docs/console-ctl.png" width="200" alt="手机控制台 · 控制"> | <img src="docs/console-net.png" width="200" alt="手机控制台 · 网络"> | <img src="docs/console-sys.png" width="200" alt="手机控制台 · 系统"> |
+
+---
+
 ## 硬件与摆放
 
 | 部件 | 说明 |
@@ -173,7 +195,7 @@ python tools/preview.py pages   # -> build/pages_sheet.png（含配网/未对时
 python tools/preview.py wipe    # 切页过渡
 python tools/preview.py fish    # 各鱼种/配色近景
 python tools/preview.py anim    # 鱼缸动画 -> build/tank_anim.gif
-./build/preview.exe build/cartoonanim cartoonanim   # 卡通风格动画帧（配 preview.py 同款方式合成 GIF）
+python tools/preview.py cartoonanim  # 卡通风格鱼缸动画 -> build/cartoon_anim.gif
 ```
 
 ### 重新生成字库 / 卡通素材 / 冒泡音频
@@ -210,6 +232,7 @@ src/board/audio.*          ES8311 + I2S 音频输出（实录冒泡循环 + 合�
 src/board/bubble_pcm.*     内嵌的实录冒泡声 PCM（脚本生成）
 assets/water-bubbling.mp3  冒泡环境声源文件
 assets/cartoon/*.png       卡通风格素材（透明底 PNG：鱼/水母/海马/螃蟹/水草1~4）
+docs/                      README 预览动图与界面截图
 src/board/settings.*       NVS 设置与鱼缸存档
 src/board/net.*            WiFi 配网门户 / 手机控制台网页 / NTP / Open-Meteo（FreeRTOS 任务）
 src/board/es8311/          ES8311 驱动

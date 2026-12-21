@@ -110,7 +110,7 @@ int main(int argc, char **argv) {
             if (i == 44) tk.click_at_px(120, 110);
             if (i == 56) tk.stir(1.0f);
             tk.step(dt);
-            tk.render(c);
+            pages::render_page(c, pages::PAGE_TANK, tk, pages::SystemInfo(), 0.0f);
             dump_frame(prefix, i);
         }
         printf("wrote %d anim frames\n", total);
@@ -164,7 +164,7 @@ int main(int argc, char **argv) {
             if (i == 40) tk.clear_cursor();
             if (i == 52) tk.click_at_px(120, 110);
             tk.step(dt);
-            tk.render(c);
+            pages::render_page(c, pages::PAGE_TANK, tk, pages::SystemInfo(), 0.0f);
             dump_frame(prefix, i);
         }
         printf("wrote %d cartoon anim frames\n", total);
@@ -206,6 +206,11 @@ int main(int argc, char **argv) {
         pages::render_page(c, pages::PAGE_STATUS, tk, st, 12.3f);
         tk.set_cartoon(false);
         dump_frame(prefix, base + 0);
+        // 卡通风格鱼缸页（同一鱼缸、带 HUD）
+        tk.set_cartoon(true);
+        pages::render_page(c, pages::PAGE_TANK, tk, st, 12.3f);
+        dump_frame(prefix, base + 11);
+        tk.set_cartoon(false);
         // 天气：无网络（配网提示）
         pages::SystemInfo off = fake_info();
         off.time_ok = false;
